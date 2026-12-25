@@ -1,0 +1,17 @@
+{
+  "name": "Xe Buýt Việt",
+  "short_name": "Xe Buýt Việt",
+  "description": "Game lái xe buýt 3D khắp Việt Nam",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#ff7a1a",
+  "theme_color": "#ff8a1a",
+  "lang": "vi",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

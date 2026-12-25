@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Xe Buýt Việt</title>
+<meta name="claude:search" content="Game lái xe buýt 3D phong cách hoạt hình Việt Nam: ngồi trong buồng lái có gương chiếu hậu, đón trả khách ở các trạm, kiếm tiền mua xe mới. Có 5 bản đồ Hà Nội, Hội An, Đà Lạt, Đà Nẵng, Sài Gòn và 100 xe buýt. Giống Bus Simulator, chơi trên trình duyệt và điện thoại.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#ff8a1a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Xe Buýt Việt">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<style>
+@font-face{font-family:"Baloo 2";font-style:normal;font-display:swap;font-weight:500;src:url(fonts/baloo-2-vietnamese-500-normal.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+@font-face{font-family:"Baloo 2";font-style:normal;font-display:swap;font-weight:500;src:url(fonts/baloo-2-latin-500-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Baloo 2";font-style:normal;font-display:swap;font-weight:700;src:url(fonts/baloo-2-vietnamese-700-normal.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+@font-face{font-family:"Baloo 2";font-style:normal;font-display:swap;font-weight:700;src:url(fonts/baloo-2-latin-700-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Baloo 2";font-style:normal;font-display:swap;font-weight:800;src:url(fonts/baloo-2-vietnamese-800-normal.woff2) format("woff2");unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+@font-face{font-family:"Baloo 2";font-style:normal;font-display:swap;font-weight:800;src:url(fonts/baloo-2-latin-800-normal.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
+:root{--ink:#1d2b4f;--o:#ff7a1a;--y:#ffd23f;--g:#2fbf6f;--r:#ff4a3a;--panel:rgba(255,255,255,.94);--sh:0 5px 0 rgba(29,43,79,.25);--safeL:env(safe-area-inset-left,0px);--safeR:env(safe-area-inset-right,0px);--safeT:env(safe-area-inset-top,0px);--safeB:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#1d2b4f;color:var(--ink);font:16px/1.4 "Baloo 2",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+#app{position:fixed;inset:0}
+#app canvas{display:block;width:100%;height:100%}
+button{font:inherit;color:inherit;border:0;cursor:pointer}
+button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+.btn{background:var(--o);color:#fff;font-weight:800;font-size:18px;padding:10px 20px;border-radius:16px;box-shadow:0 5px 0 #c4520a;min-height:46px;transition:transform .08s}
+.btn:active{transform:translateY(3px);box-shadow:0 2px 0 #c4520a}
+.btn.alt{background:#fff;color:var(--ink);box-shadow:0 5px 0 #b8c0d0}
+.btn.green{background:var(--g);box-shadow:0 5px 0 #1a8a4a}
+.btn.dis{background:#c8ccd6;box-shadow:0 5px 0 #9aa0ae;color:#fff}
+.hide{display:none!important}
+.screen{position:fixed;inset:0;display:flex;padding:calc(14px + var(--safeT)) calc(14px + var(--safeR)) calc(14px + var(--safeB)) calc(14px + var(--safeL));z-index:20}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<!-- Màn hình tải -->
+<style>
+#loading{z-index:50;background:linear-gradient(160deg,#ffb347,#ff7a1a 55%,#e8452c);align-items:center;justify-content:center;flex-direction:column;color:#fff;text-align:center}
+#loading h1{font-size:clamp(40px,8vw,72px);line-height:1;margin:0 0 4px;text-shadow:0 6px 0 rgba(0,0,0,.18)}
+#loading p{margin:0 0 22px;font-size:18px;opacity:.95}
+.bar{width:min(420px,80vw);height:22px;border-radius:12px;background:rgba(255,255,255,.3);overflow:hidden;box-shadow:inset 0 3px 0 rgba(0,0,0,.12)}
+.bar i{display:block;height:100%;width:0;background:#fff;border-radius:12px;transition:width .25s}
+#loadMsg{margin-top:10px;font-size:15px;opacity:.9}
+.busArt{width:180px;height:100px;margin-bottom:14px;animation:bob 1s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-6px)}}
+</style>
+<div id="loading" class="screen">
+  <svg class="busArt" viewBox="0 0 180 100" aria-hidden="true"><rect x="10" y="12" width="160" height="64" rx="16" fill="#fff"/><rect x="22" y="22" width="30" height="26" rx="5" fill="#7fd0ff"/><rect x="58" y="22" width="30" height="26" rx="5" fill="#7fd0ff"/><rect x="94" y="22" width="30" height="26" rx="5" fill="#7fd0ff"/><rect x="132" y="22" width="28" height="40" rx="5" fill="#7fd0ff"/><rect x="10" y="54" width="160" height="8" fill="#ffd23f"/><circle cx="46" cy="80" r="13" fill="#1d2b4f"/><circle cx="46" cy="80" r="5" fill="#ddd"/><circle cx="136" cy="80" r="13" fill="#1d2b4f"/><circle cx="136" cy="80" r="5" fill="#ddd"/><circle cx="158" cy="66" r="4" fill="#fff7b0"/></svg>
+  <h1>Xe Buýt Việt</h1>
+  <p>Lái xe buýt khắp Việt Nam</p>
+  <div class="bar"><i id="loadBar"></i></div>
+  <div id="loadMsg">Đang chuẩn bị…</div>
+</div>
+
+<!-- Menu chính -->
+<style>
+#menu{z-index:20;flex-direction:column;justify-content:space-between;pointer-events:none;background:linear-gradient(90deg,rgba(29,43,79,.55),rgba(29,43,79,0) 55%)}
+#menu>*{pointer-events:auto}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap}
+.logo{color:#fff;font-weight:800;font-size:clamp(30px,5vw,46px);line-height:1;text-shadow:0 4px 0 rgba(0,0,0,.25)}
+.logo small{display:block;font-size:16px;font-weight:700;opacity:.9;text-shadow:none}
+.wallet{background:var(--panel);border-radius:18px;padding:6px 16px;font-weight:800;font-size:20px;box-shadow:var(--sh);display:flex;align-items:center;gap:8px}
+.coin{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff3a0,#ffc400 60%,#d89a00);box-shadow:inset 0 -2px 0 rgba(0,0,0,.15);flex:none}
+.mainBtns{display:flex;flex-direction:column;gap:12px;width:min(300px,46vw)}
+.mainBtns .btn{text-align:left;font-size:20px}
+.mainBtns .btn.big{font-size:26px;padding:14px 22px}
+.cur{background:var(--panel);border-radius:18px;padding:10px 14px;box-shadow:var(--sh);max-width:360px}
+.cur b{font-size:18px}
+.cur div{font-size:14px;opacity:.8}
+.bottomRow{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
+</style>
+<div id="menu" class="screen hide">
+  <div class="top">
+    <div class="logo">Xe Buýt Việt<small id="menuMapName">Hà Nội</small></div>
+    <div class="wallet"><span class="coin"></span><span id="menuMoney">0đ</span></div>
+  </div>
+  <div class="mainBtns">
+    <button class="btn big" id="bPlay">Lái xe ngay</button>
+    <button class="btn alt" id="bMaps">Bản đồ</button>
+    <button class="btn alt" id="bGarage">Garage xe</button>
+    <button class="btn alt" id="bMusic">Nhạc</button>
+    <button class="btn alt" id="bSettings">Cài đặt</button>
+  </div>
+  <div class="bottomRow">
+    <div class="cur"><b id="menuBus">Xe</b><div id="menuBusInfo"></div></div>
+    <button class="btn alt" id="bFull">Toàn màn hình</button>
+  </div>
+</div>
+
+<!-- Chọn bản đồ -->
+<style>
+.sheet{z-index:30;background:rgba(29,43,79,.6);align-items:center;justify-content:center}
+.card{background:#fff;border-radius:24px;box-shadow:0 8px 0 rgba(0,0,0,.2);width:min(980px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden}
+.cardHead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;background:var(--y)}
+.cardHead h2{margin:0;font-size:26px;line-height:1.1}
+.cardBody{padding:14px;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+.x{width:44px;height:44px;border-radius:50%;background:#fff;font-size:24px;font-weight:800;box-shadow:0 3px 0 rgba(0,0,0,.15);flex:none}
+.maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.mapC{border-radius:18px;overflow:hidden;background:#f4f6fa;box-shadow:0 4px 0 #d8dce6;display:flex;flex-direction:column;text-align:left;padding:0}
+.mapC canvas{width:100%;height:110px;display:block}
+.mapC .in{padding:8px 12px 12px}
+.mapC b{font-size:19px;display:block;line-height:1.1}
+.mapC span{font-size:14px;opacity:.75}
+.mapC .tag{display:inline-block;margin-top:6px;font-weight:800;font-size:14px;padding:2px 10px;border-radius:10px;background:var(--g);color:#fff}
+.mapC .tag.lock{background:var(--o)}
+.mapC.sel{outline:4px solid var(--o)}
+.mapC.soon{opacity:.55}
+.mapC.soon .tag{background:#9aa0ae}
+</style>
+<div id="maps" class="screen sheet hide">
+  <div class="card">
+    <div class="cardHead"><h2>Chọn bản đồ</h2><div class="wallet" style="box-shadow:none"><span class="coin"></span><span class="moneyTxt"></span></div><button class="x" data-close aria-label="Đóng">×</button></div>
+    <div class="cardBody"><div class="maps" id="mapList"></div></div>
+  </div>
+</div>
+
+<!-- Garage -->
+<style>
+#garage{z-index:30;pointer-events:none;align-items:stretch;justify-content:flex-start}
+#garage .card{width:min(560px,58vw);pointer-events:auto}
+.tabs{display:flex;gap:6px;padding:10px 12px 0;overflow-x:auto;touch-action:pan-x;flex:none}
+.tab{padding:6px 12px;border-radius:12px 12px 0 0;background:#eef0f5;font-weight:700;font-size:15px;white-space:nowrap;flex:none}
+.tab.on{background:var(--o);color:#fff}
+.buses{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.busC{background:#f4f6fa;border-radius:14px;padding:6px 8px 8px;text-align:left;box-shadow:0 3px 0 #d8dce6;position:relative}
+.busC img{width:100%;height:62px;object-fit:contain;display:block}
+.busC b{display:block;font-size:15px;line-height:1.15}
+.busC span{font-size:13px;font-weight:700}
+.busC .own{color:var(--g)}
+.busC .pr{color:var(--o)}
+.busC.sel{outline:3px solid var(--o)}
+.busC.cur::after{content:"Đang dùng";position:absolute;top:6px;right:6px;background:var(--g);color:#fff;font-size:11px;font-weight:800;padding:0 6px;border-radius:8px}
+.tier{font-size:11px;font-weight:800;opacity:.6}
+.detail{position:fixed;right:calc(14px + var(--safeR));bottom:calc(14px + var(--safeB));width:min(330px,38vw);background:var(--panel);border-radius:20px;padding:12px 14px;box-shadow:var(--sh);pointer-events:auto}
+.detail h3{margin:0;font-size:21px;line-height:1.1}
+.detail .sub{font-size:14px;opacity:.75;margin-bottom:6px}
+.stat{display:grid;grid-template-columns:70px 1fr 70px;gap:6px;align-items:center;font-size:13px;font-weight:700}
+.stat i{height:10px;border-radius:6px;background:#e4e8f0;overflow:hidden;display:block}
+.stat i u{display:block;height:100%;background:var(--o);border-radius:6px}
+.detail .btn{width:100%;margin-top:8px}
+</style>
+<div id="garage" class="screen hide">
+  <div class="card">
+    <div class="cardHead"><h2>Garage</h2><div class="wallet" style="box-shadow:none"><span class="coin"></span><span class="moneyTxt"></span></div><button class="x" data-close aria-label="Đóng">×</button></div>
+    <div class="tabs" id="lineTabs"></div>
+    <div class="cardBody"><div class="buses" id="busList"></div></div>
+  </div>
+  <div class="detail" id="busDetail"></div>
+</div>
+
+<!-- Nhạc -->
+<style>
+.small{width:min(440px,100%)}
+.np{font-size:22px;font-weight:800;text-align:center;margin:4px 0 2px}
+.npSub{text-align:center;font-size:14px;opacity:.7;margin-bottom:10px}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:8px 0}
+.trk{display:grid;gap:6px;margin-top:8px}
+.trk button{background:#f4f6fa;border-radius:12px;padding:8px 12px;text-align:left;font-weight:700;display:flex;justify-content:space-between}
+.trk button.on{background:var(--y)}
+label.rng{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:10px;font-weight:700;margin:8px 0}
+input[type=range]{width:100%;accent-color:var(--o);height:30px}
+.seg{display:flex;background:#eef0f5;border-radius:14px;padding:4px;gap:4px}
+.seg button{flex:1;padding:8px;border-radius:10px;font-weight:700}
+.seg button.on{background:var(--o);color:#fff}
+.note{font-size:13px;opacity:.7}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}
+.keys kbd{background:#eef0f5;border-radius:6px;padding:0 8px;font:700 13px "Baloo 2",sans-serif;border-bottom:2px solid #c8ccd6;text-align:center}
+</style>
+<div id="music" class="screen sheet hide">
+  <div class="card small">
+    <div class="cardHead"><h2>Nhạc trên xe</h2><button class="x" data-close aria-label="Đóng">×</button></div>
+    <div class="cardBody">
+      <div class="np" id="npName">—</div>
+      <div class="npSub" id="npSub">Drill vùng cao • nhạc tự tạo trong game</div>
+      <div class="row"><button class="btn alt" id="mPrev" aria-label="Bài trước">◀◀</button><button class="btn" id="mPlay">Tắt nhạc</button><button class="btn alt" id="mNext" aria-label="Bài sau">▶▶</button></div>
+      <label class="rng">Âm lượng nhạc<input type="range" id="volMusic" min="0" max="1" step="0.05"></label>
+      <div class="trk" id="trackList"></div>
+      <div class="row" style="margin-top:14px"><label class="btn green" for="userFiles">Chọn nhạc của bạn (mp3)</label><input type="file" id="userFiles" accept="audio/*" multiple class="hide"></div>
+      <div class="note" style="text-align:center">Bài bạn chọn từ máy sẽ phát ngay trong game, không cần mạng.</div>
+    </div>
+  </div>
+</div>
+
+<!-- Cài đặt -->
+<div id="settings" class="screen sheet hide">
+  <div class="card small">
+    <div class="cardHead"><h2>Cài đặt</h2><button class="x" data-close aria-label="Đóng">×</button></div>
+    <div class="cardBody">
+      <b>Đồ họa</b>
+      <div class="seg" id="segQ"><button data-v="low">Nhẹ</button><button data-v="mid">Vừa</button><button data-v="high">Đẹp</button></div>
+      <div class="note">Máy yếu hoặc nóng thì chọn "Nhẹ".</div>
+      <b style="display:block;margin-top:10px">Kiểu lái trên điện thoại</b>
+      <div class="seg" id="segS"><button data-v="wheel">Vô lăng</button><button data-v="buttons">Nút trái/phải</button><button data-v="tilt">Nghiêng máy</button></div>
+      <label class="rng">Âm thanh xe<input type="range" id="volSfx" min="0" max="1" step="0.05"></label>
+      <b>Phím điều khiển (máy tính)</b>
+      <div class="keys">
+        <kbd>W / ↑</kbd><span>Ga</span><kbd>S / ↓</kbd><span>Phanh</span><kbd>A D / ← →</kbd><span>Lái</span>
+        <kbd>F</kbd><span>Mở / đóng cửa</span><kbd>R</kbd><span>Số lùi / tiến</span><kbd>Space</kbd><span>Phanh tay</span>
+        <kbd>H</kbd><span>Còi</span><kbd>Q / E</kbd><span>Xi nhan</span><kbd>C</kbd><span>Đổi góc nhìn</span>
+        <kbd>Chuột kéo</kbd><span>Nhìn quanh buồng lái</span><kbd>M</kbd><span>Đổi bài nhạc</span><kbd>Esc</kbd><span>Tạm dừng</span>
+      </div>
+      <div class="row" style="justify-content:flex-start;margin-top:14px"><button class="btn alt" id="bReset">Chơi lại từ đầu</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- HUD khi lái -->
+<style>
+#hud{z-index:10;pointer-events:none;padding:calc(10px + var(--safeT)) calc(10px + var(--safeR)) calc(10px + var(--safeB)) calc(10px + var(--safeL));display:block}
+#hud .tl{position:absolute;left:calc(10px + var(--safeL));top:calc(10px + var(--safeT));display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.pill{background:var(--panel);border-radius:14px;padding:3px 12px;font-weight:800;font-size:17px;box-shadow:0 3px 0 rgba(29,43,79,.2);display:flex;align-items:center;gap:6px}
+.stars{color:#ffb400;letter-spacing:1px}
+.next{position:absolute;left:50%;transform:translateX(-50%);top:calc(10px + var(--safeT));background:var(--panel);border-radius:16px;padding:6px 14px 8px;box-shadow:0 3px 0 rgba(29,43,79,.2);min-width:min(320px,60vw);text-align:center}
+.next .lbl{font-size:12px;font-weight:700;opacity:.65;line-height:1}
+.next .nm{font-size:20px;font-weight:800;line-height:1.15}
+.next .info{font-size:14px;font-weight:700}
+.prog{display:flex;gap:3px;margin-top:4px}
+.prog i{flex:1;height:6px;border-radius:3px;background:#dfe3ea}
+.prog i.done{background:var(--g)}.prog i.now{background:var(--o)}
+.tr{position:absolute;right:calc(10px + var(--safeR));top:calc(10px + var(--safeT));display:flex;gap:8px;align-items:center;pointer-events:auto}
+.limit{width:50px;height:50px;border-radius:50%;background:#fff;border:6px solid #e8302a;display:grid;place-items:center;font-weight:800;font-size:19px;box-shadow:0 3px 0 rgba(0,0,0,.2)}
+.limit.over{animation:pulse .5s infinite alternate}
+@keyframes pulse{to{transform:scale(1.15)}}
+.spd{background:var(--panel);border-radius:14px;padding:2px 12px;text-align:center;box-shadow:0 3px 0 rgba(29,43,79,.2)}
+.spd b{font-size:28px;line-height:1;display:block}
+.spd span{font-size:12px;font-weight:700;opacity:.7}
+.ib{width:46px;height:46px;border-radius:14px;background:var(--panel);box-shadow:0 3px 0 rgba(29,43,79,.2);display:grid;place-items:center;font-weight:800;font-size:13px}
+.ib svg{width:24px;height:24px}
+#mini{position:absolute;left:calc(10px + var(--safeL));bottom:calc(10px + var(--safeB));width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 3px 0 rgba(29,43,79,.25)}
+#toast{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);font-weight:800;font-size:clamp(20px,3.4vw,30px);color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.35),0 0 12px rgba(0,0,0,.3);text-align:center;transition:opacity .3s;opacity:0;white-space:nowrap}
+#hint{position:absolute;left:50%;bottom:calc(14px + var(--safeB));transform:translateX(-50%);background:rgba(29,43,79,.85);color:#fff;font-weight:700;padding:6px 16px;border-radius:14px;font-size:16px;text-align:center;max-width:60vw}
+.pop{position:absolute;font-weight:800;font-size:20px;color:#2fbf6f;text-shadow:0 2px 0 #fff,0 0 6px #fff;animation:up 1.3s ease-out forwards;pointer-events:none}
+.pop.neg{color:#ff3a2a}
+@keyframes up{to{transform:translateY(-60px);opacity:0}}
+.radio{position:absolute;left:calc(170px + var(--safeL));bottom:calc(12px + var(--safeB));background:var(--panel);border-radius:14px;padding:2px 10px;font-weight:700;font-size:13px;box-shadow:0 3px 0 rgba(29,43,79,.2);max-width:30vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+<div id="hud" class="screen hide">
+  <div class="tl">
+    <div class="pill"><span class="coin"></span><span id="hMoney">0đ</span></div>
+    <div class="pill"><span class="stars" id="hStars">★★★★★</span></div>
+    <div class="pill" id="hPax">0/0</div>
+  </div>
+  <div class="next">
+    <div class="lbl" id="hLbl">TRẠM TIẾP THEO</div>
+    <div class="nm" id="hStop">—</div>
+    <div class="info" id="hInfo"></div>
+    <div class="prog" id="hProg"></div>
+  </div>
+  <div class="tr">
+    <div class="limit" id="hLimit">40</div>
+    <div class="spd"><b id="hSpd">0</b><span>km/h</span></div>
+    <button class="ib" id="hCam" aria-label="Đổi góc nhìn"><svg viewBox="0 0 24 24" fill="none" stroke="#1d2b4f" stroke-width="2.4"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+    <button class="ib" id="hPause" aria-label="Tạm dừng"><svg viewBox="0 0 24 24" fill="#1d2b4f"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+  </div>
+  <canvas id="mini" width="300" height="300"></canvas>
+  <div class="radio" id="hRadio">♪</div>
+  <div id="toast"></div>
+  <div id="hint" class="hide"></div>
+</div>
+
+<!-- Điều khiển cảm ứng -->
+<style>
+#touch{position:fixed;inset:0;z-index:12;pointer-events:none}
+#touch>*{pointer-events:auto;position:absolute;touch-action:none}
+#wheel{left:calc(14px + var(--safeL));bottom:calc(150px + var(--safeB));width:150px;height:150px;border-radius:50%}
+#wheel svg{width:100%;height:100%;display:block;filter:drop-shadow(0 4px 0 rgba(0,0,0,.25))}
+.lr{bottom:calc(170px + var(--safeB));width:76px;height:76px;border-radius:22px;background:rgba(255,255,255,.8);display:grid;place-items:center;font-size:30px;font-weight:800;box-shadow:0 4px 0 rgba(0,0,0,.2)}
+#bL{left:calc(14px + var(--safeL))}#bR{left:calc(102px + var(--safeL))}
+.pedal{bottom:calc(16px + var(--safeB));border-radius:18px;display:grid;place-items:center;font-weight:800;color:#fff;font-size:16px;box-shadow:0 5px 0 rgba(0,0,0,.25)}
+#pGas{right:calc(16px + var(--safeR));width:74px;height:130px;background:linear-gradient(#3fdc7f,#1aa85a)}
+#pBrake{right:calc(102px + var(--safeR));width:96px;height:84px;background:linear-gradient(#ff6a5a,#d8302a)}
+.pedal.on{transform:translateY(4px);box-shadow:0 1px 0 rgba(0,0,0,.25);filter:brightness(1.1)}
+.tb{width:60px;height:60px;border-radius:18px;background:rgba(255,255,255,.88);display:grid;place-items:center;font-weight:800;font-size:12px;box-shadow:0 4px 0 rgba(0,0,0,.2);line-height:1.05;text-align:center}
+.tb.on{background:var(--y)}
+#tDoor{right:calc(16px + var(--safeR));bottom:calc(160px + var(--safeB));width:74px;height:64px;background:var(--o);color:#fff}
+#tDoor.on{background:var(--g)}
+#tHorn{right:calc(100px + var(--safeR));bottom:calc(112px + var(--safeB))}
+#tRev{right:calc(168px + var(--safeR));bottom:calc(112px + var(--safeB))}
+#tHand{right:calc(208px + var(--safeR));bottom:calc(16px + var(--safeB))}
+</style>
+<div id="touch" class="hide">
+  <div id="wheel"><svg viewBox="0 0 100 100" id="wheelSvg"><circle cx="50" cy="50" r="44" fill="none" stroke="#2a2d33" stroke-width="10"/><circle cx="50" cy="50" r="44" fill="none" stroke="#3a3f48" stroke-width="4"/><circle cx="50" cy="50" r="14" fill="#2a2d33"/><rect x="47" y="58" width="6" height="34" fill="#2a2d33"/><rect x="8" y="46" width="34" height="8" fill="#2a2d33"/><rect x="58" y="46" width="34" height="8" fill="#2a2d33"/><rect x="46" y="4" width="8" height="10" rx="2" fill="#ff7a1a"/><circle cx="50" cy="50" r="7" fill="#ff7a1a"/></svg></div>
+  <button class="lr hide" id="bL" aria-label="Rẽ trái">◀</button>
+  <button class="lr hide" id="bR" aria-label="Rẽ phải">▶</button>
+  <button class="pedal" id="pBrake">PHANH</button>
+  <button class="pedal" id="pGas">GA</button>
+  <button class="tb" id="tDoor">CỬA</button>
+  <button class="tb" id="tHorn">CÒI</button>
+  <button class="tb" id="tRev">SỐ<br>LÙI</button>
+  <button class="tb" id="tHand">PHANH<br>TAY</button>
+</div>
+
+<!-- Tạm dừng + tổng kết chuyến -->
+<style>
+.mid{width:min(420px,100%)}
+.mid .cardBody{display:flex;flex-direction:column;gap:10px}
+.mid .btn{width:100%}
+.sum{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:17px;font-weight:700}
+.sum .tot{font-size:22px;color:var(--g);border-top:2px dashed #dfe3ea;padding-top:6px}
+.sum .neg{color:var(--r)}
+</style>
+<div id="pause" class="screen sheet hide">
+  <div class="card mid">
+    <div class="cardHead"><h2>Tạm dừng</h2></div>
+    <div class="cardBody">
+      <button class="btn" id="pResume">Lái tiếp</button>
+      <button class="btn alt" id="pMusic">Nhạc</button>
+      <button class="btn alt" id="pSettings">Cài đặt</button>
+      <button class="btn alt" id="pMenu">Về garage</button>
+    </div>
+  </div>
+</div>
+<div id="summary" class="screen sheet hide">
+  <div class="card mid">
+    <div class="cardHead"><h2 id="sTitle">Hoàn thành chuyến!</h2></div>
+    <div class="cardBody">
+      <div class="sum" id="sBody"></div>
+      <button class="btn green" id="sGo">Chạy chuyến tiếp</button>
+      <button class="btn alt" id="sMenu">Về garage</button>
+    </div>
+  </div>
+</div>
+<div id="dialog" class="screen sheet hide">
+  <div class="card mid">
+    <div class="cardHead"><h2 id="dTitle">?</h2></div>
+    <div class="cardBody"><div id="dText"></div><button class="btn" id="dOk">Đồng ý</button><button class="btn alt" id="dNo">Hủy</button></div>
+  </div>
+</div>
+
+<style>
+#rot{z-index:60;background:linear-gradient(160deg,#ffb347,#ff7a1a);color:#fff;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px}
+#rot svg{width:110px;height:110px;animation:spin 2s ease-in-out infinite}
+@keyframes spin{50%{transform:rotate(-90deg)}}
+#rot b{font-size:26px;line-height:1.15}
+</style>
+<div id="rot" class="screen hide">
+  <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="30" y="10" width="40" height="80" rx="8" fill="none" stroke="#fff" stroke-width="6"/><circle cx="50" cy="80" r="4" fill="#fff"/></svg>
+  <b>Xoay ngang điện thoại<br>để lái xe thoải mái hơn</b>
+  <button class="btn alt" id="rotOk">Vẫn chơi màn hình dọc</button>
+</div>
+<style>
+@media (max-height:520px){
+  #wheel{bottom:calc(12px + var(--safeB));width:136px;height:136px}
+  .lr{bottom:calc(14px + var(--safeB))}
+  #mini{width:100px;height:100px;left:calc(160px + var(--safeL));bottom:calc(10px + var(--safeB))}
+  .radio{left:auto;right:calc(240px + var(--safeR));bottom:auto;top:calc(12px + var(--safeT));display:none}
+  #hint{bottom:auto;top:calc(92px + var(--safeT));font-size:14px;padding:4px 12px}
+  .next{padding:4px 12px 6px;min-width:250px}.next .nm{font-size:17px}.next .info{font-size:13px}
+  .pill{font-size:15px;padding:2px 10px}
+  .mainBtns{gap:8px}.mainBtns .btn{font-size:17px;min-height:40px;padding:6px 16px}.mainBtns .btn.big{font-size:21px;padding:9px 18px}
+  .logo{font-size:30px}.logo small{font-size:13px}
+  .cur{display:none}
+  #toast{top:42%}
+}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.min.js"}}</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
