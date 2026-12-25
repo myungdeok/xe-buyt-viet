@@ -63,6 +63,24 @@ export class Batch {
     _m.compose(_v.set(x, y, z), _q, _s.set(sx, sy, sz));
     this.addGeometry(geo, _m, color, uvRect);
   }
+  // tứ giác tự do: 4 điểm ngược chiều kim đồng hồ nhìn từ phía mặt trước
+  quad(p, nx, ny, nz, color, uv) {
+    _c.set(color); const b = this.count;
+    for (let i = 0; i < 4; i++) { this.pos.push(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]); this.nor.push(nx, ny, nz); this.col.push(_c.r, _c.g, _c.b); }
+    const [u, v, w, h] = uv; this.uv.push(u, v, u + w, v, u + w, v + h, u, v + h);
+    this.idx.push(b, b + 1, b + 2, b, b + 2, b + 3); this.count += 4;
+  }
+  // chép nguyên một hình đã có màu sẵn (người, xe máy...)
+  raw(g, x, y, z, ry = 0, sc = 1, uv = [0, 0]) {
+    const p = g.attributes.position.array, n = g.attributes.normal.array, c = g.attributes.color.array, k = p.length / 3, b = this.count, cs = Math.cos(ry), sn = Math.sin(ry);
+    for (let i = 0; i < k; i++) {
+      const a = p[i * 3] * sc, d = p[i * 3 + 2] * sc, e = n[i * 3], f = n[i * 3 + 2];
+      this.pos.push(x + a * cs + d * sn, y + p[i * 3 + 1] * sc, z - a * sn + d * cs); this.nor.push(e * cs + f * sn, n[i * 3 + 1], -e * sn + f * cs);
+      this.col.push(c[i * 3], c[i * 3 + 1], c[i * 3 + 2]); this.uv.push(uv[0], uv[1]);
+    }
+    const ix = g.index.array; for (let i = 0; i < ix.length; i++) this.idx.push(b + ix[i]);
+    this.count += k;
+  }
   build() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -88,7 +106,7 @@ export const UNIT_CONE = new THREE.ConeGeometry(0.5, 1, 8);
 export const UNIT_CONE4 = new THREE.ConeGeometry(0.5, 1, 4);
 export const UNIT_SPH = new THREE.IcosahedronGeometry(0.5, 1);
 export const UNIT_SPH0 = new THREE.IcosahedronGeometry(0.5, 0);
-export const UNIT_SPH2 = new THREE.SphereGeometry(0.5, 12, 8);
+export const UNIT_SPH2 = new THREE.SphereGeometry(0.5, 8, 6);
 export const UNIT_PLANE = new THREE.PlaneGeometry(1, 1);
 // Mái nhà hình lăng trụ (2 mái dốc)
 export const PRISM = (() => {

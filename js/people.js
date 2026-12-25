@@ -14,6 +14,8 @@ const G = {
   cheek: new THREE.SphereGeometry(0.05, 6, 4),
   bag: new THREE.BoxGeometry(0.28, 0.3, 0.14),
 };
+// bản ít chi tiết cho xe cộ và người đi đường
+const GL = { ...G, body: new THREE.CylinderGeometry(0.2, 0.28, 0.9, 7), head: new THREE.SphereGeometry(0.27, 8, 6), hair: new THREE.SphereGeometry(0.285, 7, 3, 0, Math.PI * 2, 0, Math.PI * 0.55), hat: new THREE.ConeGeometry(0.52, 0.3, 8, 1), helmet: new THREE.SphereGeometry(0.31, 8, 4, 0, Math.PI * 2, 0, Math.PI * 0.6), leg: new THREE.BoxGeometry(0.17, 0.5, 0.17), arm: new THREE.BoxGeometry(0.14, 0.44, 0.14), eye: new THREE.BoxGeometry(0.07, 0.09, 0.04), cheek: null };
 export const PERSON_MAT = toon('#ffffff', { vertexColors: true });
 
 const SHIRTS = ['#ff6f61', '#4a9df0', '#ffd23f', '#3fbf9f', '#ff8ad0', '#ffffff', '#9a7aff', '#ff9a3d', '#2fa84f', '#e8452c', '#f5e6c8', '#6ad0ff'];
@@ -31,25 +33,26 @@ function put(b, geo, x, y, z, col, rx = 0, ry = 0, rz = 0, sc = 1) {
 
 // pose: 'stand' | 'sit' | 'ride'
 export function personGeometry(rand, opt = {}) {
+  const H = opt.hd ? G : GL;
   const b = new Batch();
   const pose = opt.pose || 'stand';
   const shirt = pick(rand, SHIRTS), skin = pick(rand, SKIN), pant = pick(rand, PANTS);
   const by = pose === 'stand' ? 0 : -0.3;
-  put(b, G.body, 0, 0.72 + by, 0, shirt);
-  put(b, G.head, 0, 1.28 + by, 0, skin);
-  put(b, G.hair, 0, 1.3 + by, -0.02, pick(rand, HAIR), -0.35);
-  for (const s of [-1, 1]) { put(b, G.eye, s * 0.1, 1.3 + by, 0.245, '#1a1414'); put(b, G.cheek, s * 0.17, 1.22 + by, 0.22, '#ff9a9a'); }
+  put(b, H.body, 0, 0.72 + by, 0, shirt);
+  put(b, H.head, 0, 1.28 + by, 0, skin);
+  put(b, H.hair, 0, 1.3 + by, -0.02, pick(rand, HAIR), -0.35);
+  for (const s of [-1, 1]) { put(b, H.eye, s * 0.1, 1.3 + by, 0.245, '#1a1414'); if (H.cheek) put(b, H.cheek, s * 0.17, 1.22 + by, 0.22, '#ff9a9a'); }
   const hr = rand();
-  if (opt.helmet || pose === 'ride') put(b, G.helmet, 0, 1.32 + by, 0, pick(rand, HELM), -0.25);
-  else if (hr < 0.3) put(b, G.hat, 0, 1.62 + by, 0, '#f2dc9a');
-  else if (hr < 0.4) put(b, G.helmet, 0, 1.33 + by, 0, pick(rand, HELM), -0.25);
+  if (opt.helmet || pose === 'ride') put(b, H.helmet, 0, 1.32 + by, 0, pick(rand, HELM), -0.25);
+  else if (hr < 0.3) put(b, H.hat, 0, 1.62 + by, 0, '#f2dc9a');
+  else if (hr < 0.4) put(b, H.helmet, 0, 1.33 + by, 0, pick(rand, HELM), -0.25);
   for (const s of [-1, 1]) {
-    if (pose === 'stand') put(b, G.leg, s * 0.11, 0.24, 0, pant);
-    else put(b, G.leg, s * 0.11, 0.38 + by + 0.05, 0.2, pant, Math.PI / 2);
-    if (pose === 'ride') put(b, G.arm, s * 0.25, 0.95 + by, 0.25, shirt, Math.PI / 2.4);
-    else put(b, G.arm, s * 0.33, 0.8 + by, 0, shirt, 0, 0, s * 0.15);
+    if (pose === 'stand') put(b, H.leg, s * 0.11, 0.24, 0, pant);
+    else put(b, H.leg, s * 0.11, 0.38 + by + 0.05, 0.2, pant, Math.PI / 2);
+    if (pose === 'ride') put(b, H.arm, s * 0.25, 0.95 + by, 0.25, shirt, Math.PI / 2.4);
+    else put(b, H.arm, s * 0.33, 0.8 + by, 0, shirt, 0, 0, s * 0.15);
   }
-  if (pose === 'stand' && rand() < 0.3) put(b, G.bag, 0, 0.8, -0.3, pick(rand, ['#8a5a3a', '#e8452c', '#2a2a2a']));
+  if (pose === 'stand' && rand() < 0.3) put(b, H.bag, 0, 0.8, -0.3, pick(rand, ['#8a5a3a', '#e8452c', '#2a2a2a']));
   return b.build();
 }
 

@@ -91,6 +91,10 @@ export class Sound {
   moto(d) { const v = Math.max(0, 0.12 - d * 0.004); if (v > 0.01) { this.tone(520, 0.14, 'square', v); this.tone(520, 0.14, 'square', v, 0.2); } }
   coin() { this.tone(1318, 0.08, 'square', 0.05); this.tone(1760, 0.18, 'square', 0.05, 0.06); }
   ui() { this.tone(880, 0.06, 'sine', 0.12); }
+  rain(on) {
+    if (!this.ctx) return; if (!this.rn) { const n = this.noise(), f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 0.4; this.rn = this.ctx.createGain(); this.rn.gain.value = 0; n.connect(f).connect(this.rn).connect(this.sfx); n.start(); }
+    this.rn.gain.setTargetAtTime(on ? 0.12 : 0, this.ctx.currentTime, 0.4);
+  }
   // loa thông báo trạm (giọng tiếng Việt nếu máy có)
   announce(text) {
     this.tone(784, 0.25, 'sine', 0.15); this.tone(988, 0.25, 'sine', 0.15, 0.25); this.tone(1175, 0.4, 'sine', 0.15, 0.5);

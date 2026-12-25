@@ -100,7 +100,7 @@ export const COMING = ['Huế', 'Hải Phòng', 'Hạ Long', 'Sa Pa', 'Ninh Bìn
 // ===== XE BUÝT =====
 // 5 dòng xe, mỗi dòng 20 phiên bản => 100 xe
 export const LINES = [
-  { id: 'mini', name: 'Buýt mini', desc: 'Nhỏ gọn, luồn phố cổ dễ dàng', L: 7.6, W: 2.2, H: 2.75, deck: 1, cap: [16, 29], vmax: [62, 82], acc: [2.6, 3.4], price: [0, 4500000], fare: 1, front: 'round', electric: false },
+  { id: 'mini', name: 'Buýt mini', desc: 'Nhỏ gọn, luồn phố cổ dễ dàng', L: 7.6, W: 2.2, H: 3.0, deck: 1, cap: [16, 29], vmax: [62, 82], acc: [2.6, 3.4], price: [0, 4500000], fare: 1, front: 'round', electric: false },
   { id: 'city', name: 'Buýt đô thị', desc: 'Xe buýt thành phố quen thuộc', L: 11, W: 2.5, H: 3.15, deck: 1, cap: [40, 62], vmax: [65, 85], acc: [1.9, 2.6], price: [1500000, 16000000], fare: 1, front: 'flat', electric: false },
   { id: 'ev', name: 'Buýt điện', desc: 'Êm ru, tăng tốc mượt, không khói', L: 11.6, W: 2.5, H: 3.25, deck: 1, cap: [40, 58], vmax: [70, 92], acc: [2.6, 3.6], price: [5000000, 40000000], fare: 1.25, front: 'smooth', electric: true },
   { id: 'double', name: 'Buýt 2 tầng', desc: 'Chở khách du lịch ngắm phố', L: 11.2, W: 2.55, H: 4.35, deck: 2, cap: [60, 88], vmax: [60, 80], acc: [1.6, 2.3], price: [10000000, 75000000], fare: 1.6, front: 'flat', electric: false },

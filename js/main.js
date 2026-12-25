@@ -1,16 +1,19 @@
-// Xe Buýt Việt — vòng lặp game, lối chơi, giao diện
+// Xe Buýt Việt — vòng lặp game, ca lái, điều khiển, giao diện
 import * as THREE from 'three';
-import { MAPS, COMING, LINES, BUSES, fmtMoney, fmtShort, rng } from './data.js';
-import { buildWorld, ROAD_HALF, SIDEWALK, LANE } from './world.js';
-import { buildBus, Driver, drawGauge } from './bus.js';
+import { MAPS, LINES, BUSES, fmtMoney, fmtShort, rng } from './data.js';
+import { City, loadCityData, TIMES } from './city.js';
+import { buildBus, Driver, drawGauge, setMirrorRes } from './bus.js';
 import { Traffic } from './traffic.js';
 import { makePerson, animWalk, animIdle, animHop, personGeometry, PERSON_MAT } from './people.js';
 import { Sound, TRACKS } from './audio.js';
-import { canvas, roundRect, FONT } from './gfx.js';
+import { Batch, toon, canvas, canvasTex, roundRect, fitText, FONT, UNIT_BOX } from './gfx.js';
 
 const $ = (id) => document.getElementById(id);
 const SAVE_KEY = 'xbv.save.v1';
-const DEFAULT = () => ({ money: 300000, owned: ['mini-1'], bus: 'mini-1', maps: ['hanoi'], map: 'hanoi', q: null, steer: 'wheel', music: 0.6, sfx: 0.8, musicOn: true, track: 0, stats: { trips: 0, pax: 0, km: 0, earned: 0 }, tut: 0 });
+const DEFAULT = () => ({ money: 300000, owned: ['mini-1'], bus: 'mini-1', maps: ['hanoi'], q: null, steer: 'wheel', music: 0.6, sfx: 0.8, musicOn: true, track: 0, stats: { trips: 0, pax: 0, km: 0, earned: 0 }, tut: 0, xp: 0, route: '31', time: 'sang', rain: 0, half: 0, lim: 1, mir: 1, arrows: 1, v2: 0 });
+const RANKS = ['Tập sự', 'Tài xế mới', 'Tài xế phố cổ', 'Tài xế vững tay', 'Tài xế giỏi', 'Tài xế xuất sắc', 'Tài xế trưởng', 'Bậc thầy phố cổ', 'Huyền thoại Bờ Hồ', 'Vua xe buýt Hà Nội'];
+const XP = [0, 100, 260, 480, 760, 1100, 1500, 1960, 2480, 3060];
+const level = () => { let l = 1; while (l < 10 && save.xp >= XP[l]) l++; return l; };
 let save = DEFAULT();
 const sound = new Sound();
 
@@ -20,540 +23,315 @@ function loadSave(data) {
   if (data && data.save && (!s || (data.save.stats?.earned || 0) >= (s.stats?.earned || 0))) s = data.save;
   if (s) save = Object.assign(DEFAULT(), s, { stats: Object.assign(DEFAULT().stats, s.stats || {}) });
   if (!BUSES.find(b => b.id === save.bus)) save.bus = 'mini-1';
-  if (!MAPS.find(m => m.id === save.map)) save.map = 'hanoi';
+  if (!save.v2) { // bản cũ: hoàn tiền các bản đồ đã mua, vì giờ game tập trung vào Hà Nội
+    for (const id of save.maps || []) { const m = MAPS.find(x => x.id === id); if (m) save.money += m.price; }
+    save.maps = ['hanoi']; save.v2 = 1; save.tut = 0;
+  }
+  if (!TIMES[save.time]) save.time = 'sang';
   if (!save.q) save.q = guessQuality();
 }
 let saveT = 0;
 function persistNow() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
-function persist() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }, 300); }
-function guessQuality() {
-  const mobile = matchMedia('(pointer:coarse)').matches;
-  const mem = navigator.deviceMemory || 4;
-  return mobile ? (mem >= 6 ? 'mid' : 'low') : 'high';
-}
+function persist() { clearTimeout(saveT); saveT = setTimeout(persistNow, 300); }
+function guessQuality() { const m = matchMedia('(pointer:coarse)').matches, g = navigator.deviceMemory || 4; return m ? (g >= 6 ? 'mid' : 'low') : 'high'; }
 
-// ===== Ba.js cơ bản =====
 let renderer, scene, camera, hemi, sun, spot, spotT;
-let world = null, traffic = null, model = null, drv = null, preview = null;
+let world = null, traffic = null, model = null, drv = null, preview = null, route = null, routes = [];
 let mode = 'loading', camMode = 0, frameN = 0, tNow = 0;
 const clock = { last: performance.now(), getDelta() { const n = performance.now(), d = (n - this.last) / 1000; this.last = n; return d; } };
 const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in window;
+const ro = () => routes.find(r => r.ref === save.route) || routes[0];
 
 function setupRenderer() {
   renderer = new THREE.WebGLRenderer({ antialias: save.q !== 'low', powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, save.q === 'high' ? 2 : save.q === 'mid' ? 1.5 : 1));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, save.q === 'high' ? 2 : save.q === 'mid' ? 1.5 : 1.1));
   renderer.setSize(innerWidth, innerHeight);
-  renderer.toneMapping = THREE.NeutralToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = save.q !== 'low';
-  renderer.shadowMap.type = THREE.PCFShadowMap;
-  renderer.shadowMap.autoUpdate = false;
+  renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = save.q !== 'low'; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false;
+  renderer.autoClear = false;
   $('app').appendChild(renderer.domElement);
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 1400);
-  camera.rotation.order = 'YXZ';
+  camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.15, 900); camera.rotation.order = 'YXZ';
   hemi = new THREE.HemisphereLight('#ffffff', '#888888', 1); scene.add(hemi);
-  sun = new THREE.DirectionalLight('#ffffff', 2); scene.add(sun); scene.add(sun.target);
-  sun.castShadow = true;
-  const sz = save.q === 'high' ? 2048 : 1024;
-  sun.shadow.mapSize.set(sz, sz);
-  const sc = sun.shadow.camera; sc.left = -55; sc.right = 55; sc.top = 55; sc.bottom = -55; sc.near = 1; sc.far = 400;
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
+  sun = new THREE.DirectionalLight('#ffffff', 2); scene.add(sun); scene.add(sun.target); sun.castShadow = true;
+  const sz = save.q === 'high' ? 2048 : 1024; sun.shadow.mapSize.set(sz, sz);
+  const sc = sun.shadow.camera; sc.left = -48; sc.right = 48; sc.top = 48; sc.bottom = -48; sc.near = 1; sc.far = 300;
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.35;
+  spot = new THREE.SpotLight('#fff2d0', 60, 70, 0.55, 0.5, 1.2); spotT = new THREE.Object3D(); scene.add(spot); scene.add(spotT); spot.target = spotT; spot.visible = false;
   addEventListener('resize', onResize);
 }
 let rotDismiss = false;
-function onResize() {
-  renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  checkRot();
-}
+function onResize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); checkRot(); mirRect = null; }
 function checkRot() { $('rot').classList.toggle('hide', rotDismiss || !isTouch || innerWidth > innerHeight); }
 $('rotOk').onclick = () => { rotDismiss = true; checkRot(); };
-
-function disposeTree(o) {
-  o.traverse(c => {
-    if (c.geometry && !c.geometry.userData.shared) c.geometry.dispose();
-    const ms = Array.isArray(c.material) ? c.material : c.material ? [c.material] : [];
-    for (const m of ms) for (const k of ['map', 'emissiveMap']) if (m[k] && !m[k].userData.shared) m[k].dispose();
-  });
-}
-
-// ===== Tải bản đồ =====
+function disposeTree(o) { o.traverse(c => { if (c.geometry) c.geometry.dispose(); const ms = Array.isArray(c.material) ? c.material : c.material ? [c.material] : []; for (const m of ms) for (const k of ['map', 'emissiveMap']) if (m[k]) m[k].dispose(); }); }
 const frame = () => new Promise(r => requestAnimationFrame(() => r()));
 function progress(p, msg) { $('loadBar').style.width = (p * 100).toFixed(0) + '%'; if (msg) $('loadMsg').textContent = msg; }
 
-async function loadMap(id, showLoading = true) {
-  const map = MAPS.find(m => m.id === id);
-  if (showLoading) { $('loading').classList.remove('hide'); progress(0.15, 'Đang dựng ' + map.name + '…'); await frame(); await frame(); }
-  // dọn map cũ
-  if (world) { scene.remove(world.root); disposeTree(world.root); }
-  if (traffic) { scene.remove(traffic.group); disposeTree(traffic.group); }
-  clearPassengers();
-  if (model) { if (camera.parent === model.body) scene.add(camera); scene.remove(model.root); disposeTree(model.root); for (const m of model.mirrors || []) m.rt.dispose(); model = null; drv = null; }
-  if (preview) { scene.remove(preview.root); disposeTree(preview.root); preview = null; }
-  progress(0.3, 'Đang xây nhà, trồng cây ở ' + map.name + '…'); await frame();
-  world = buildWorld(map, save.q);
-  scene.add(world.root);
-  progress(0.7, 'Đang cho xe máy ra đường…'); await frame();
-  traffic = new Traffic(world, scene, save.q);
-  // ánh sáng
-  hemi.color.set(map.hemi[0]); hemi.groundColor.set(map.hemi[1]); hemi.intensity = map.hemi[2];
-  sun.color.set(map.sunColor); sun.intensity = map.sunI;
-  scene.fog = new THREE.Fog(map.fog[0], map.fog[1], map.fog[2]);
-  scene.background = new THREE.Color(map.fog[0]);
-  if (map.night) {
-    if (!spot) {
-      spot = new THREE.SpotLight('#fff2d0', 60, 70, 0.55, 0.5, 1.2); spotT = new THREE.Object3D();
-      scene.add(spot); scene.add(spotT); spot.target = spotT;
-    }
-    spot.visible = true;
-  } else if (spot) spot.visible = false;
-  progress(0.8, 'Khách đang ra trạm chờ…'); await frame();
-  route.k = 0; route.lap = 0; resetLapStats();
-  setupPassengers();
-  placeBusAtStart();
-  progress(0.95, 'Gần xong rồi…'); await frame();
-  $('menuMapName').textContent = map.name + ' — ' + map.sub;
-  $('hLimit').textContent = map.speedLimit;
-  buildProgressDots();
-  // biên dịch trước shader để không giật lúc đầu
-  try { renderer.compile(scene, camera); } catch (e) {}
-  if (showLoading) { progress(1, 'Xong!'); await frame(); $('loading').classList.add('hide'); }
+// ===== Thời tiết, giờ giấc =====
+let rainMesh = null;
+function applyTime() {
+  const T = TIMES[save.time], rn = !!save.rain; world.setTime(T, rn);
+  hemi.color.set(T.hemi[0]); hemi.groundColor.set(T.hemi[1]); hemi.intensity = T.hemi[2] * (rn ? 1.05 : 1);
+  sun.color.set(T.sun[0]); sun.intensity = T.sun[1] * (rn ? 0.28 : 1);
+  scene.fog = new THREE.Fog(world.fogC, world.R * (rn ? 0.15 : 0.4), world.R * (rn ? 0.85 : 1.02)); scene.background = world.fogC;
+  spot.visible = T.night > 0.5 || (rn && T.night > 0); traffic.setRush(T.rush * (rn ? 0.75 : 1));
+  if (!rainMesh) {
+    const n = 900, p = new Float32Array(n * 6), k = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) { const x = Math.random() * 44 - 22, y = Math.random() * 18, z = Math.random() * 44 - 22; p.set([x, y, z, x, y, z], i * 6); k[i * 2 + 1] = 1; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('k', new THREE.BufferAttribute(k, 1));
+    rainMesh = new THREE.LineSegments(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, v: { value: new THREE.Vector3() } }, vertexShader: 'attribute float k; uniform float t; uniform vec3 v; varying float a; void main(){ vec3 p=position; p.y=mod(p.y-t*19.,18.)-6.+k*.55; p.xz-=k*v.xz*.03; a=smoothstep(3.2,5.,length(p.xz))*(1.-k*.7); gl_Position=projectionMatrix*viewMatrix*vec4(p+cameraPosition,1.); }', fragmentShader: 'varying float a; void main(){ gl_FragColor=vec4(.86,.92,1.,a*.5); }' }));
+    rainMesh.frustumCulled = false; rainMesh.renderOrder = 5; scene.add(rainMesh);
+  }
+  rainMesh.visible = rn; sound.rain && sound.rain(rn && mode === 'drive');
 }
 
-function setBus(id) {
-  const spec = BUSES.find(b => b.id === id);
-  const map = world.map;
-  let keep = null;
-  if (drv) { keep = { x: drv.x, z: drv.z, yaw: drv.yaw }; }
-  if (model) { if (camera.parent === model.body) model.body.remove(camera); scene.remove(model.root); disposeTree(model.root); for (const m of model.mirrors || []) m.rt.dispose(); }
-  model = buildBus(spec, { cockpit: true, route: map.route, dest: map.stops[route.k] ? map.stops[route.k].toUpperCase() : map.name.toUpperCase() });
-  scene.add(model.root);
-  drv = new Driver(model, world);
-  // khách ngồi
-  model.seated = model.seats.map((s, i) => {
-    const m = new THREE.Mesh(personGeometry(rng(i * 13 + 5), { pose: 'sit' }), PERSON_MAT);
-    m.position.set(s.x, s.y + 0.36, s.z); m.visible = false; model.body.add(m); return m;
-  });
-  if (keep) { drv.x = keep.x; drv.z = keep.z; drv.yaw = keep.yaw; drv.y = world.heightAt(drv.x, drv.z); }
-  else placeBusAtStart();
-  drv.apply();
-  updateSeated();
-}
-
-function placeBusAtStart() {
-  if (!drv || !world) return;
-  const P = world.path, L = P.len;
-  const s0 = world.stops[0].s;
-  const i = Math.floor((((s0 - 70) % L + L) % L) / L * P.n) % P.n;
-  drv.placeAt(i, LANE);
-  drv.doors = false; drv.doorT = 0;
-  // dời xe khác ra xa
-  if (traffic) for (const a of traffic.agents) { const ds = Math.abs(((a.s - P.s[i] + L * 1.5) % L) - L / 2); if (ds < 25) a.s = (a.s + 60) % L; }
-  route.lastDs = L;
-  drv.apply();
-}
-
-// ===== Lộ trình, hành khách =====
-const route = { k: 0, lap: 0, lastDs: 0, service: null, lapStats: null };
-let stopsState = [], walkers = [], onboard = [];
+// ===== Chuyến xe =====
+let stopGroup = null, stopsState = [], walkers = [], onboard = [], trip = null;
 let comfort = 100, rating = 80, overT = 0, missMsgT = 0;
-function resetLapStats() { route.lapStats = { fares: 0, tips: 0, fines: 0, pax: 0, served: 0, missed: 0, t0: tNow, crash: 0 }; }
-function fareFor() { const s = drv ? drv.spec : BUSES[0]; return Math.round(7000 * world.map.mult * s.fare / 1000) * 1000; }
-
-function clearPassengers() {
-  for (const st of stopsState) for (const w of st.waiting) scene.remove(w.p);
-  for (const w of walkers) scene.remove(w.p);
-  stopsState = []; walkers = []; onboard = [];
+function clearRoute() { if (stopGroup) { scene.remove(stopGroup); disposeTree(stopGroup); stopGroup = null; } for (const s of stopsState) for (const w of s.waiting) scene.remove(w.p); for (const w of walkers) scene.remove(w.p); stopsState = []; walkers = []; onboard = []; }
+function setRoute() {
+  clearRoute(); const r = ro(); route = world.makeRoute(r.i, !!save.half); route.lv = r.lv;
+  // biển trạm, nhà chờ
+  stopGroup = new THREE.Group(); const b = new Batch();
+  route.stops.forEach((st, k) => {
+    const px = st.x + st.rx * 1.85, pz = st.z + st.rz * 1.85, x = px + st.tx * 5, z = pz + st.tz * 5, lb = /trung chuyển/.test(st.name);
+    b.box(x, 0.15, z, 0.08, 2.6, 0.08, '#8a9098');
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.45), new THREE.MeshBasicMaterial({ map: stopTex(st.name, r.ref), side: THREE.DoubleSide })); m.position.set(x, 2.9, z); m.rotation.y = st.yaw + Math.PI; stopGroup.add(m);
+    if (st.sw > 1.9 && !lb) { const q = 1.45 + Math.min(st.sw, 3) - 0.35, sx = st.x + st.rx * q - st.tx * 3, sz = st.z + st.rz * q - st.tz * 3; for (const s of [-2.2, 2.2]) b.box(sx + st.tx * s, 0.15, sz + st.tz * s, 0.1, 2.5, 0.1, '#c8ccd0', st.yaw); b.box(sx - st.rx * 0.5, 2.6, sz - st.rz * 0.5, 1.5, 0.12, 5, '#1e6fd9', st.yaw); b.box(sx - st.rx * 0.15, 0.35, sz - st.rz * 0.15, 0.4, 0.4, 3, '#8a6a4a', st.yaw); }
+  });
+  stopGroup.add(b.mesh(toon('#fff', { vertexColors: true }), true)); scene.add(stopGroup);
+  const r0 = rng(Date.now() & 0xffff); stopsState = route.stops.map(st => ({ st, waiting: [], r: r0 }));
+  resetTrip(); placeAtStart();
 }
-function setupPassengers() {
-  const r = rng(Date.now() & 0xffff);
-  stopsState = world.stops.map(st => ({ st, waiting: [], refill: 0, r }));
-  stopsState.forEach((s, k) => spawnWaiting(k, 2 + Math.floor(r() * 4)));
+function resetTrip() {
+  for (const s of stopsState) { for (const w of s.waiting) scene.remove(w.p); s.waiting.length = 0; } for (const w of walkers) scene.remove(w.p); walkers = []; onboard = [];
+  const n = route.stops.length; trip = { phase: 'check', k: 0, ti: 0, i: 0, s: 0, sigOK: false, lost: 0, service: null, t0: tNow, fares: 0, tips: 0, fines: 0, pax: 0, served: 0, missed: 0, crash: 0, red: 0, noSig: 0, chk: [0, 0, 0], late: 0, park: 0, xp: 0 };
+  comfort = 100; rating = 80; const cap = drv ? drv.spec.cap : 16, big = TIMES[save.time].rush;
+  stopsState.forEach((s, k) => { if (k < n - 1) spawnWaiting(k, 1 + Math.floor(s.r() * (2 + Math.min(5, cap / 14)) * big)); });
 }
 function spawnWaiting(k, n) {
-  const S = stopsState[k], st = S.st, r = S.r;
-  const N = world.stops.length;
-  for (let q = 0; q < n && S.waiting.length < 10; q++) {
-    const p = makePerson(r);
-    const along = (r() - 0.5) * 10, lat = 0.4 + r() * 1.2;
-    const x = st.wait.x + st.tx * along + st.rx * (lat - 0.8), z = st.wait.z + st.tz * along + st.rz * (lat - 0.8);
-    p.position.set(x, st.y + 0.22, z);
-    p.rotation.y = Math.atan2(-st.rx, -st.rz) + (r() - 0.5) * 0.6;
-    scene.add(p);
-    const dest = (k + 1 + Math.floor(r() * (N - 2))) % N;
-    S.waiting.push({ p, dest, state: 'wait' });
+  const S = stopsState[k], st = S.st, r = S.r, N = route.stops.length;
+  for (let q = 0; q < n && S.waiting.length < 9; q++) {
+    const p = makePerson(r), a = (r() - 0.5) * 7 + 1; p.position.set(st.wait.x + st.tx * a, 0.15, st.wait.z + st.tz * a); p.rotation.y = Math.atan2(-st.rx, -st.rz) + (r() - 0.5) * 0.6; scene.add(p);
+    S.waiting.push({ p, dest: Math.min(N - 1, k + 2 + Math.floor(r() * (N - k - 1))) });
   }
 }
-function updateSeated() {
-  if (!model || !model.seated) return;
-  model.seated.forEach((m, i) => m.visible = i < onboard.length);
-  $('hPax').innerHTML = `${ICON_PAX}<span>${onboard.length}/${drv.spec.cap}</span>`;
+function placeAtStart() {
+  if (!drv || !route) return; const o = {};
+  if (save.free) { let e = null; for (const q of world.edges) if (q.name === 'Phố Đinh Tiên Hoàng' && (!e || q.L > e.L)) e = q; world.at(e, e.L * 0.4, 1, Math.max(0, e.h - 1.7), o); }
+  else { const s = Math.max(route.L > 0 ? 3 : 0, route.stops[0].s - 30); route.at(s, 0, o); const h = o.e.h; route.at(s, Math.max(0, h - 1.6), o); trip.i = Math.floor(s / 2); trip.s = s; while (trip.ti < route.turns.length && route.turns[trip.ti].s < s) trip.ti++; }
+  drv.place(o.x, o.z, Math.atan2(o.tx, o.tz)); drv.doors = false; drv.doorT = 0; drv.ind = 0; drv.handbrake = false; lever = 0; drv.engineOn = !!save.free; if (traffic) traffic.clearNear(o.x, o.z, 16); drv.apply(); camV.set(1e5, 0, 0);
 }
-const ICON_PAX = '<svg width="20" height="20" viewBox="0 0 24 24" fill="#1d2b4f"><circle cx="9" cy="7" r="3.5"/><path d="M2 20c0-4 3-6.5 7-6.5s7 2.5 7 6.5z"/><circle cx="17" cy="8" r="2.8" opacity=".6"/><path d="M15 13.6c3.6-.4 7 1.6 7 5.8h-4.6" opacity=".6"/></svg>';
+function stopTex(name, ref) {
+  const c = canvas(230, 290), x = c.getContext('2d'); x.fillStyle = '#fff'; roundRect(x, 0, 0, 230, 290, 16); x.fill(); x.fillStyle = '#1452a8'; roundRect(x, 8, 8, 214, 92, 10); x.fill(); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  roundRect(x, 82, 22, 66, 44, 8); x.fill(); x.fillStyle = '#1452a8'; x.fillRect(90, 30, 50, 16); x.fillStyle = '#fff'; for (const q of [96, 134]) { x.beginPath(); x.arc(q, 70, 7, 0, 7); x.fill(); } x.font = `800 17px ${FONT}`; x.fillText('ĐIỂM DỪNG XE BUÝT', 115, 88);
+  x.fillStyle = '#1d2b4f'; const w = name.split(' '); const L = ['']; x.font = `800 22px ${FONT}`; for (const q of w) { if (x.measureText(L[L.length - 1] + ' ' + q).width > 200) L.push(q); else L[L.length - 1] += (L[L.length - 1] ? ' ' : '') + q; } L.slice(0, 4).forEach((t, i) => x.fillText(t, 115, 126 + i * 25)); x.fillStyle = '#e8452c'; x.font = `800 40px ${FONT}`; x.fillText(ref, 115, 258); return canvasTex(c);
+}
+function fareFor() { return Math.round(8000 * (1 + 0.12 * ((route ? route.lv : 1) - 1)) * drv.spec.fare / 1000) * 1000; }
+function updateSeated() { if (!model || !model.seated) return; model.seated.forEach((m, i) => m.visible = i < onboard.length); $('hPax').textContent = `${onboard.length}/${drv.spec.cap}`; }
 
-function doorWorld(i = 0) {
-  const d = model.doors[Math.min(i, model.doors.length - 1)];
-  model.root.updateMatrixWorld();
-  return model.root.localToWorld(new THREE.Vector3(-model.o.W / 2 - 0.7, 0, d.zc));
+function setBus(id) {
+  const spec = BUSES.find(b => b.id === id); let k = null; if (drv) k = [drv.x, drv.z, drv.yaw, drv.engineOn];
+  if (model) { if (camera.parent === model.body) model.body.remove(camera); scene.remove(model.root); disposeTree(model.root); for (const m of model.mirrors || []) m.rt.dispose(); }
+  model = buildBus(spec, { cockpit: true, route: ro().ref, dest: 'HÀ NỘI' }); scene.add(model.root); drv = new Driver(model, world);
+  model.seated = model.seats.map((s, i) => { const m = new THREE.Mesh(personGeometry(rng(i * 13 + 5), { pose: 'sit' }), PERSON_MAT); m.position.set(s.x, s.y + 0.36, s.z); m.visible = false; model.body.add(m); return m; });
+  // cần gạt nước
+  model.wip = []; const o = model.o, wm = toon('#1a1a1e'); for (const s of [0.28, -0.24]) { const g = new THREE.Group(), a = new THREE.Mesh(UNIT_BOX, wm); a.scale.set(0.025, 0.78, 0.02); a.position.y = 0.4; g.add(a); g.position.set(o.W * s, o.sill + 0.03, o.L / 2 + 0.03); const p = new THREE.Group(); p.position.copy(g.position); g.position.set(0, 0, 0); p.rotation.x = -Math.atan(o.tilt); p.add(g); model.body.add(p); model.wip.push(g); }
+  setupOverlay();
+  if (k) { drv.place(k[0], k[1], k[2]); drv.engineOn = k[3]; } else if (route) placeAtStart(); drv.apply(); updateSeated(); if (trip && trip.phase === 'check') { resetTrip(); placeAtStart(); } setDest();
 }
-function stopFrame(st) {
-  const dx = drv.x - st.x, dz = drv.z - st.z;
-  const along = dx * st.tx + dz * st.tz, lat = dx * -st.tz + dz * st.tx;
-  const ang = Math.atan2(Math.sin(drv.yaw - st.yaw), Math.cos(drv.yaw - st.yaw));
-  return { along, lat, ang };
-}
+function doorWorld(i = 0) { const d = model.doors[Math.min(i, model.doors.length - 1)]; model.root.updateMatrixWorld(); return model.root.localToWorld(new THREE.Vector3(-model.o.W / 2 - 0.55, 0, d.zc)); }
+function stopFrame(st) { const dx = drv.x - st.x, dz = drv.z - st.z; return { along: dx * st.tx + dz * st.tz, lat: dx * -st.tz + dz * st.tx, ang: Math.atan2(Math.sin(drv.yaw - st.yaw), Math.cos(drv.yaw - st.yaw)) }; }
 
-function popMoney(v, label) {
-  const d = document.createElement('div');
-  d.className = 'pop' + (v < 0 ? ' neg' : '');
-  d.textContent = (v >= 0 ? '+' : '−') + fmtMoney(Math.abs(v)) + (label ? ' ' + label : '');
-  const r = $('hMoney').getBoundingClientRect();
-  d.style.left = (r.left + 10) + 'px'; d.style.top = (r.bottom + 6) + 'px';
-  $('hud').appendChild(d); setTimeout(() => d.remove(), 1300);
-}
-function addMoney(v, label, kind) {
-  save.money = Math.max(0, save.money + v);
-  if (v > 0) save.stats.earned += v;
-  if (route.lapStats) { if (kind === 'fare') route.lapStats.fares += v; else if (kind === 'tip') route.lapStats.tips += v; else if (kind === 'fine') route.lapStats.fines += -v; }
-  popMoney(v, label); persist(); refreshMoney();
-}
+function popMoney(v, label) { const d = document.createElement('div'); d.className = 'pop' + (v < 0 ? ' neg' : ''); d.textContent = (v >= 0 ? '+' : '−') + fmtMoney(Math.abs(v)) + (label ? ' ' + label : ''); const r = $('hMoney').getBoundingClientRect(); d.style.left = r.left + 'px'; d.style.top = (r.bottom + 8) + 'px'; $('hud').appendChild(d); setTimeout(() => d.remove(), 1300); }
+function addMoney(v, label, kind) { save.money = Math.max(0, save.money + v); if (v > 0) save.stats.earned += v; if (trip) { if (kind === 'fare') trip.fares += v; else if (kind === 'tip') trip.tips += v; else if (kind === 'fine') trip.fines -= v; } if (mode === 'drive') popMoney(v, label); persist(); refreshMoney(); }
+function penal(v, label, rt, msg) { rating = Math.max(0, rating - rt); toast(msg); if (save.free) return; addMoney(-v, label, 'fine'); }
 let toastT = 0;
 function toast(text, dur = 2.2) { const t = $('toast'); t.textContent = text; t.style.opacity = 1; toastT = dur; }
 function hint(text) { const h = $('hint'); if (!text) h.classList.add('hide'); else { h.classList.remove('hide'); if (h.textContent !== text) h.textContent = text; } }
+const key = (t, k) => isTouch ? t : `${t} (phím ${k})`;
 
-function updateRoute(dt) {
-  const map = world.map, P = world.path, L = P.len;
-  const nst = world.stops.length;
-  const S = stopsState[route.k], st = S.st;
-  const nr = world.nearest(drv.x, drv.z, {}, 2);
-  const ds = ((nr.s - st.s) % L + L) % L; // >0 sau trạm
-  const dist = ds > L / 2 ? L - ds : -ds;  // còn bao xa tới trạm (dương = trước trạm)
-  const f = stopFrame(st);
-  const inZone = Math.abs(f.along) < 13 && f.lat > -4.8 && f.lat < 1.9 && Math.abs(f.ang) < 0.6;
-  const stopped = Math.abs(drv.v) < 0.35;
-  const sv = route.service;
-  const alighting = onboard.filter(o => o.dest === route.k).length;
-  // thông tin HUD
-  $('hStop').textContent = st.name;
-  const dm = Math.max(0, Math.round(dist));
-  $('hInfo').textContent = (sv ? (sv.phase === 'done' ? 'Đã đón xong' : 'Đang đón trả khách') : (dist > 0 ? dm + ' m' : 'Đã tới')) + ` • chờ ${S.waiting.length} • xuống ${alighting}`;
-  // gợi ý
+// tìm vị trí xe trên lộ trình
+function locate(dt) {
+  const R = route, T = trip, fx = Math.sin(drv.yaw), fz = Math.cos(drv.yaw); let b = -1, bd = 1e9;
+  for (let i = Math.max(0, T.i - 8); i < Math.min(R.n, T.i + 45); i++) { const d = Math.hypot(R.x[i] - drv.x, R.z[i] - drv.z) + (R.tx[i] * fx + R.tz[i] * fz < 0 ? 12 : 0); if (d < bd) { bd = d; b = i; } }
+  if (bd < 24) { T.i = b; T.s = b * 2 + ((drv.x - R.x[b]) * R.tx[b] + (drv.z - R.z[b]) * R.tz[b]); T.lost = 0; }
+  else { T.lost += dt; if (T.lost > 1 && frameN % 20 === 0) for (let i = T.i; i < R.n; i++) if (Math.hypot(R.x[i] - drv.x, R.z[i] - drv.z) < 9 && R.tx[i] * fx + R.tz[i] * fz > 0.5) { T.i = i; T.s = i * 2; T.lost = 0; break; } }
+}
+function fmtS(s) { s = Math.round(Math.abs(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+const dist = (d) => d >= 1000 ? (d / 1000).toFixed(1).replace('.', ',') + ' km' : Math.max(0, Math.round(d / 10) * 10) + ' m';
+
+function updateTrip(dt) {
+  const T = trip, R = route, st = R.stops[T.k], S = stopsState[T.k], last = T.k === R.stops.length - 1;
+  if (T.phase === 'check') return preTrip();
+  locate(dt); const f = stopFrame(st), left = st.s - T.s, stopped = Math.abs(drv.v) < 0.35;
+  const inZone = Math.abs(f.along) < 9.5 && f.lat > -2.3 && f.lat < 1.5 && Math.abs(f.ang) < 0.5, sv = T.service, off = onboard.filter(o => o.dest === T.k).length;
+  // chỗ rẽ kế tiếp + xi nhan
+  const tn = R.turns[T.ti]; if (tn) {
+    const d = tn.s - T.s; if (d < 65 && d > -8 && drv.ind === tn.d) T.sigOK = true;
+    if (d < -12 && !T.lost) { if (!T.sigOK && d > -60) { T.noSig++; rating = Math.max(0, rating - 2); toast('Quên bật xi nhan khi rẽ!'); } T.sigOK = false; T.ti++; }
+  }
+  const near = left < 90 || sv; $('nav').classList.toggle('open', !!near);
+  const nt = tn && tn.s - T.s < Math.max(140, 0) && tn.s < st.s + 5 ? tn : null;
+  $('nIcon').textContent = T.lost > 1 ? '⟲' : nt ? (nt.u ? '↶' : nt.d > 0 ? '↱' : '↰') : '↑'; $('nIcon').className = nt && nt.s - T.s < 70 ? 'hot' : '';
+  $('nTop').textContent = T.lost > 1 ? 'Lạc đường! Theo mũi tên cam trên bản đồ nhỏ' : nt ? `${dist(nt.s - T.s)} · ${nt.u ? 'Quay đầu' : nt.d > 0 ? 'Rẽ phải' : 'Rẽ trái'} ${nt.name ? 'vào ' + nt.name : ''}` : `${dist(left)} · ${st.name}`;
+  $('nSub').textContent = `${last ? 'Về bến' : 'Trạm'}: ${st.name} · ${dist(left)}${sv ? '' : last ? '' : ` · chờ ${S.waiting.length}`} · xuống ${off}`;
+  // đúng giờ
+  const plan = 35 + (st.s - R.stops[0].s) / 5.6 + T.k * 15, el = tNow - T.t0; T.late = el - plan; $('hLate').textContent = T.late > 20 ? 'Trễ ' + fmtS(T.late) : 'Đúng giờ'; $('hLate').classList.toggle('bad', T.late > 20);
   let h = '';
-  if (sv) {
-    if (sv.phase === 'done') h = 'Đóng cửa rồi xuất bến (CỬA / phím F)';
-    else h = 'Chờ khách lên xuống…';
-  } else if (inZone) {
-    if (!stopped) h = 'Dừng hẳn xe lại';
-    else if (!drv.doors) h = 'Mở cửa đón khách (CỬA / phím F)';
-  } else if (dist > 0 && dist < 140) h = 'Sắp tới trạm ' + st.name + ' — tấp vào vịnh dừng bên phải';
-  if (drv.doors && !sv && !inZone) h = 'Cửa đang mở — đóng cửa để chạy';
-  if (save.tut < 1 && !h) h = isTouch ? 'Giữ GA để chạy, xoay vô lăng để lái. Chạy tới trạm đầu tiên.' : 'Giữ W để chạy, A/D để lái. Chạy tới trạm đầu tiên.';
+  if (last) h = parkFlow(dt, f, left, stopped, off);
+  else if (sv) h = sv.phase === 'done' ? key('Đóng cửa rồi chạy tiếp', 'F') : 'Chờ khách lên xuống…';
+  else if (inZone) h = !stopped ? 'Dừng hẳn xe' : !drv.doors ? key('Mở cửa đón khách', 'F') : '';
+  else if (left < 60 && left > 0) h = 'Tấp sát lề phải, dừng ở ô xanh';
+  if (drv.doors && !sv && !inZone && !last) h = 'Cửa đang mở, đóng cửa để chạy';
+  if (!h && nt && nt.s - T.s < 60 && drv.ind !== nt.d) h = nt.d > 0 ? key('Bật xi nhan phải', 'E') : key('Bật xi nhan trái', 'Q');
+  if (!h && save.tut < 2) h = isTouch ? 'Gạt CẦN GA lên để chạy, gạt xuống để giảm. Đạp PHANH thì ga về 0.' : 'Giữ W để đẩy cần ga lên, thả ra vẫn giữ tốc độ. S để phanh, A/D để lái.';
+  if (save.tut < 2 && T.s > R.stops[0].s + 40) { save.tut = 2; persist(); }
   hint(h);
-  // bắt đầu phục vụ
-  if (!sv && inZone && stopped && drv.doors && drv.doorT > 0.8) {
-    route.service = { k: route.k, phase: 'alight', t: 0, bay: f.lat > -2.4 };
-    if (save.tut < 1) { save.tut = 1; persist(); }
+  if (!last) {
+    if (!sv && inZone && stopped && drv.doors && drv.doorT > 0.8) T.service = { k: T.k, phase: 'alight', t: 0, close: f.lat > -0.9 };
+    if (T.service) serve(dt, inZone);
+    else if (left < -24 && !T.lost) { if (S.waiting.length + off) { rating = Math.max(0, rating - 8); T.missed++; toast('Bỏ trạm! Khách phàn nàn'); for (const o of onboard) if (o.dest === T.k) o.dest++; } nextStop(); }
   }
-  if (route.service) serve(dt, inZone);
-  // chạy qua trạm không dừng
-  if (!route.service && route.lastDs <= 25 && ds > 25 && ds < 150) {
-    const left = S.waiting.length + alighting;
-    if (left > 0) { rating = Math.max(0, rating - 8); toast('Bỏ trạm ' + st.name + '! Khách phàn nàn'); route.lapStats.missed++; for (const o of onboard) if (o.dest === route.k) o.dest = (route.k + 1) % nst; }
-    advanceStop();
-  }
-  route.lastDs = ds;
-  // biển trạm phát sáng chỉ đường
-  marker.visible = !route.service || route.service.phase !== 'done';
-  marker.position.set(st.x, st.y + 0.08, st.z); marker.rotation.y = st.yaw;
-  marker.material.opacity = 0.35 + Math.sin(tNow * 4) * 0.15;
-  // nạp thêm khách ở các trạm khác
-  for (let k = 0; k < nst; k++) {
-    const T = stopsState[k];
-    if (k === route.k) continue;
-    T.refill -= dt;
-    if (T.refill <= 0) { T.refill = 25 + T.r() * 30; if (T.waiting.length < 3 + drv.spec.cap / 10) spawnWaiting(k, 1 + Math.floor(T.r() * 2)); }
-  }
+  marker.visible = !(sv && sv.phase === 'done'); marker.position.set(st.x, 0.05, st.z); marker.rotation.y = st.yaw; marker.material.opacity = 0.32 + Math.sin(tNow * 4) * 0.14; marker.material.color.set(last ? '#ffb020' : '#3aff8a');
 }
-
+function preTrip() {
+  const T = trip, c = T.chk; if (drv.ind < 0) c[0] = 1; if (drv.ind > 0) c[1] = 1;
+  const L = [[drv.engineOn, 'Nổ máy'], [c[0], 'Thử xi nhan trái'], [c[1], 'Thử xi nhan phải'], [!drv.doors, 'Đóng cửa xe']];
+  $('nav').classList.add('open'); $('nIcon').textContent = '✓'; $('nIcon').className = ''; $('nTop').textContent = 'Kiểm tra xe đầu ca'; $('nSub').textContent = L.map(x => (x[0] ? '✓ ' : '○ ') + x[1]).join('   '); $('hLate').textContent = 'Chuẩn bị'; $('hLate').classList.remove('bad'); marker.visible = false;
+  hint(!drv.engineOn ? key('Bấm NỔ MÁY để bắt đầu', 'N') : !c[0] || !c[1] ? key('Thử đèn xi nhan hai bên, hoặc gạt ga để đi luôn', 'Q, E') : 'Xe ổn. Gạt cần ga để xuất bến!');
+  const all = L.every(x => x[0]); if (drv.engineOn && (all && drv.v > 0.3 || drv.v > 1)) { if (all) { T.xp += 10; toast('Kiểm tra xe đầy đủ +10 điểm'); } T.phase = 'run'; T.t0 = tNow; drv.ind = 0; sound.announce('Xin chào quý khách. Điểm dừng tiếp theo, ' + say(route.stops[0].name)); }
+}
+const say = (n) => n.replace(/\(.*?\)/g, '').replace(/^E\d\.\d /, '').split(' - ')[0];
+// vào bến cuối
+function parkFlow(dt, f, left, stopped, off) {
+  const T = trip, ok = Math.abs(f.along) < 4 && Math.abs(f.lat) < 1.1 && Math.abs(f.ang) < 0.22;
+  if (T.park === 0) { if (left > 90) return ''; if (!ok) return Math.abs(left) < 12 ? 'Chỉnh xe ngay ngắn trong ô vàng' : 'Vào bến: đỗ xe vào ô vàng'; if (!stopped) return 'Dừng hẳn trong ô'; T.park = 1; sound.bell(); T.neat = Math.abs(f.lat) < 0.5 && Math.abs(f.ang) < 0.09; }
+  if (T.park === 1) { if (!drv.handbrake) return key('Kéo phanh tay', 'Space'); T.park = 2; }
+  if (T.park === 2) { if (!drv.doors) return key('Mở cửa trả khách', 'F'); if (onboard.length || walkers.some(w => w.fresh)) { T.st = (T.st || 0) - dt; if (T.st <= 0 && onboard.length) { alight(stopsState[T.k]); T.st = 0.35; } for (const w of walkers) if (w.life < 7.5) w.fresh = 0; return 'Chờ khách xuống hết…'; } T.park = 3; }
+  if (T.park === 3) { if (drv.engineOn) return key('Tắt máy để kết thúc ca', 'N'); T.park = 4; setTimeout(finishTrip, 700); }
+  return 'Hoàn thành!';
+}
+function alight(S) {
+  const i = onboard.findIndex(o => o.dest <= S.st.k || S.st.k === route.stops.length - 1); if (i < 0) return false; onboard.splice(i, 1); updateSeated();
+  const d = doorWorld(model.doors.length - 1), p = makePerson(S.r), st = S.st; p.position.set(d.x, 0.15, d.z); scene.add(p); const a = (S.r() - 0.5) * 9; walkers.push({ p, tx: st.wait.x + st.tx * a, tz: st.wait.z + st.tz * a, then: 'leave', life: 9, fresh: 1 });
+  const tip = Math.round(fareFor() * 0.35 * (comfort / 100) * (rating / 100) / 500) * 500; if (tip > 0) addMoney(tip, 'tip', 'tip'); trip.pax++; save.stats.pax++; return true;
+}
 function serve(dt, inZone) {
-  const sv = route.service, S = stopsState[sv.k];
-  sv.t -= dt;
-  // rời trạm khi chưa xong
-  if (!inZone && sv.phase !== 'done') {
-    const left = S.waiting.length;
-    if (left) { rating = Math.max(0, rating - 5); toast('Khách chưa lên hết mà đã chạy!'); }
-    for (const w of walkers) if (w.then === 'board') { w.then = 'back'; }
-    finishService();
-    return;
-  }
-  if (sv.phase === 'alight') {
-    if (sv.t <= 0) {
-      const idx = onboard.findIndex(o => o.dest === sv.k);
-      if (idx < 0) { sv.phase = 'board'; sv.t = 0.3; }
-      else {
-        const o = onboard.splice(idx, 1)[0]; updateSeated();
-        const dw = doorWorld(model.doors.length - 1);
-        const p = makePerson(S.r); p.position.copy(dw); p.position.y = S.st.y + 0.2; scene.add(p);
-        walkers.push({ p, tx: S.st.wait.x + S.st.rx * 1.5 + S.st.tx * (S.r() - 0.5) * 8, tz: S.st.wait.z + S.st.rz * 1.5 + S.st.tz * (S.r() - 0.5) * 8, then: 'leave', life: 9 });
-        const tip = Math.round(fareFor() * 0.4 * (comfort / 100) * (rating / 100) / 500) * 500;
-        if (tip > 0) addMoney(tip, 'tip', 'tip');
-        route.lapStats.pax++; save.stats.pax++;
-        sv.t = 0.45;
-      }
-    }
-  } else if (sv.phase === 'board') {
+  const sv = trip.service, S = stopsState[sv.k]; sv.t -= dt;
+  if (!inZone && sv.phase !== 'done') { if (S.waiting.length) { rating = Math.max(0, rating - 5); toast('Khách chưa lên hết mà đã chạy!'); } for (const w of walkers) if (w.then === 'board') w.then = 'leave'; trip.service = null; return nextStop(); }
+  if (sv.phase === 'alight') { if (sv.t <= 0) { if (alight(S)) sv.t = 0.45; else { sv.phase = 'board'; sv.t = 0.2; } } }
+  else if (sv.phase === 'board') {
     const busy = walkers.filter(w => w.then === 'board').length;
-    if (sv.t <= 0 && S.waiting.length && onboard.length + busy < drv.spec.cap) {
-      const w = S.waiting.shift();
-      const dw = doorWorld(0);
-      walkers.push({ p: w.p, tx: dw.x, tz: dw.z, then: 'board', dest: w.dest, life: 20 });
-      sv.t = 0.42;
-    }
-    if (!S.waiting.length && busy === 0) {
-      sv.phase = 'done'; route.lapStats.served++;
-      if (sv.bay) rating = Math.min(100, rating + 3);
-      sound.bell();
-    } else if (onboard.length >= drv.spec.cap && busy === 0) {
-      sv.phase = 'done'; toast('Xe đã đầy khách!');
-    }
+    if (sv.t <= 0 && S.waiting.length && onboard.length + busy < drv.spec.cap) { const w = S.waiting.shift(), d = doorWorld(0); walkers.push({ p: w.p, tx: d.x, tz: d.z, then: 'board', dest: w.dest, life: 14 }); sv.t = 0.42; }
+    if (!busy && (!S.waiting.length || onboard.length >= drv.spec.cap)) { sv.phase = 'done'; trip.served++; trip.xp += 5; if (sv.close) rating = Math.min(100, rating + 3); else toast('Lần sau tấp sát lề hơn nhé'); if (S.waiting.length) toast('Xe đã đầy khách!'); sound.bell(); }
   }
-  if (sv.phase === 'done' && !drv.doors) finishService();
+  if (sv.phase === 'done' && !drv.doors) { trip.service = null; nextStop(); }
 }
-function finishService() {
-  route.service = null;
-  // khách quay lại trạm
-  advanceStop();
-}
-function advanceStop() {
-  const nst = world.stops.length;
-  const done = route.k;
-  stopsState[done].refill = 30 + stopsState[done].r() * 30;
-  route.k = (route.k + 1) % nst;
-  route.lastDs = world.path.len;
-  buildProgressDots();
-  if (route.k === 0) lapComplete();
-  else sound.announce('Điểm dừng tiếp theo, ' + world.stops[route.k].name);
-  setDest();
-}
+function nextStop() { trip.k++; dots(); setDest(); sound.announce((trip.k === route.stops.length - 1 ? 'Sắp về bến, ' : 'Điểm dừng tiếp theo, ') + say(route.stops[trip.k].name)); }
 function setDest() {
-  if (!model || !model.root.userData.sign) return;
-  // cập nhật bảng LED
-  const sign = model.root.userData.sign;
-  const c = sign.material.map.image, x = c.getContext('2d');
-  x.fillStyle = '#101010'; x.fillRect(0, 0, 512, 80);
-  x.fillStyle = '#ff9a1a'; x.textBaseline = 'middle'; x.font = `900 52px ${FONT}`; x.textAlign = 'left'; x.fillText(world.map.route, 14, 44);
-  const name = world.stops[route.k].name.toUpperCase();
-  x.textAlign = 'center'; let fs = 44; x.font = `800 ${fs}px ${FONT}`; while (x.measureText(name).width > 380 && fs > 14) { fs -= 2; x.font = `800 ${fs}px ${FONT}`; }
-  x.fillText(name, 300, 44);
-  x.fillStyle = 'rgba(0,0,0,.35)'; for (let i = 0; i < 512; i += 4) x.fillRect(i, 0, 1, 80); for (let j = 0; j < 80; j += 4) x.fillRect(0, j, 512, 1);
-  sign.material.map.needsUpdate = true;
+  if (!model || !model.root.userData.sign) return; const g = model.root.userData.sign, c = g.material.map.image, x = c.getContext('2d'), r = ro(), nm = (route ? say(route.stops[route.stops.length - 1].name) : 'HÀ NỘI').replace('Điểm trung chuyển ', '').replace('Trạm trung chuyển xe buýt ', '').toUpperCase();
+  x.fillStyle = '#101010'; x.fillRect(0, 0, 512, 80); x.fillStyle = '#ff9a1a'; x.textBaseline = 'middle'; x.font = `900 50px ${FONT}`; x.textAlign = 'left'; x.fillText(save.free ? '' : r.ref, 14, 44); x.textAlign = 'center'; const t = save.free ? 'KHÔNG ĐÓN KHÁCH' : nm; fitText(x, t, 360, 42, 800); x.fillText(t, 312, 44); x.fillStyle = 'rgba(0,0,0,.35)'; for (let i = 0; i < 512; i += 4) x.fillRect(i, 0, 1, 80); for (let j = 0; j < 80; j += 4) x.fillRect(0, j, 512, 1); g.material.map.needsUpdate = true;
 }
-function lapComplete() {
-  const ls = route.lapStats, map = world.map;
-  const bonus = ls.served ? Math.round((20000 + ls.served * 8000) * map.mult * (0.5 + rating / 100) / 1000) * 1000 : 0;
-  if (bonus) addMoney(bonus, 'thưởng chuyến', 'bonus');
-  save.stats.trips++; persist();
-  const mins = Math.max(1, Math.round((tNow - ls.t0) / 60));
-  $('sTitle').textContent = 'Hoàn thành chuyến ' + (route.lap + 1) + '!';
-  $('sBody').innerHTML = `
-    <span>Khách đã chở</span><span>${ls.pax}</span>
-    <span>Trạm đã đón</span><span>${ls.served}/${world.stops.length}</span>
-    <span>Tiền vé</span><span>${fmtMoney(ls.fares)}</span>
-    <span>Tiền tip (lái êm)</span><span>${fmtMoney(ls.tips)}</span>
-    <span>Thưởng chuyến</span><span>${fmtMoney(bonus)}</span>
-    <span class="neg">Phạt / va chạm</span><span class="neg">−${fmtMoney(ls.fines)}</span>
-    <span>Thời gian</span><span>${mins} phút</span>
-    <span class="tot">Tổng thu</span><span class="tot">${fmtMoney(ls.fares + ls.tips + bonus - ls.fines)}</span>`;
-  route.lap++;
-  resetLapStats();
-  mode = 'pause'; sound.horn(false); inp.throttle = 0;
-  openSheet('summary');
-  sound.bell(); setTimeout(() => sound.cash(), 300);
+function finishTrip() {
+  const T = trip, n = route.stops.length, km = (route.stops[n - 1].s - route.stops[0].s) / 1000, onT = T.late < 45; const base = T.served ? Math.round((25000 + T.served * 9000 + km * 9000) * (1 + 0.12 * (route.lv - 1)) * (0.5 + rating / 100) / 1000) * 1000 : 0, punct = T.served && onT ? Math.round(base * 0.25 / 1000) * 1000 : 0, neat = T.neat ? 20000 : 0;
+  addMoney(base + punct + neat, '', 'bonus'); const l0 = level(); T.xp += T.served ? Math.round(25 + km * 4 + rating / 4 + (onT ? 10 : 0) + (T.neat ? 5 : 0)) : 0; save.xp += T.xp; save.stats.trips++; const l1 = level(); persistNow();
+  const row = (a, b, c = '') => `<span class="${c}">${a}</span><span class="${c}">${b}</span>`;
+  $('sTitle').textContent = l1 > l0 ? 'Lên cấp ' + l1 + '!' : 'Kết thúc ca';
+  $('sBody').innerHTML = row('Khách đã chở', T.pax) + row('Trạm đã đón', `${T.served}/${n - 1}`) + row('Tiền vé + tip', fmtMoney(T.fares + T.tips)) + row('Lương chuyến', fmtMoney(base)) + (punct ? row('Thưởng đúng giờ', fmtMoney(punct)) : row('Trễ giờ', fmtS(T.late))) + (neat ? row('Đỗ xe đẹp', fmtMoney(neat)) : '') + row(`Phạt (đèn đỏ ${T.red}, va chạm ${T.crash})`, '−' + fmtMoney(T.fines), 'neg') + (T.noSig ? row('Quên xi nhan', T.noSig + ' lần', 'neg') : '') + row('Điểm kinh nghiệm', '+' + T.xp) + row('Tổng thu', fmtMoney(T.fares + T.tips + base + punct + neat - T.fines), 'tot');
+  const nw = routes.filter(r => r.lv > l0 && r.lv <= l1); $('sNew').textContent = nw.length ? `Mở khóa tuyến ${nw.map(r => r.ref).join(', ')}` : l1 < 10 ? `Còn ${XP[l1] - save.xp} điểm nữa lên cấp ${l1 + 1}` : 'Bạn đã đạt cấp cao nhất!';
+  mode = 'pause'; sound.horn(false); openSheet('summary'); sound.bell(); setTimeout(() => sound.cash(), 300);
 }
-
 function updateWalkers(dt) {
   for (let i = walkers.length - 1; i >= 0; i--) {
-    const w = walkers[i];
-    w.life -= dt;
+    const w = walkers[i]; w.life -= dt; if (w.then === 'board') { const d = doorWorld(0); w.tx = d.x; w.tz = d.z; }
     const dx = w.tx - w.p.position.x, dz = w.tz - w.p.position.z, d = Math.hypot(dx, dz);
-    const sp = 2.4;
-    if (d > 0.25) {
-      w.p.position.x += dx / d * Math.min(d, sp * dt); w.p.position.z += dz / d * Math.min(d, sp * dt);
-      w.p.rotation.y = Math.atan2(dx, dz);
-      animWalk(w.p, tNow, 1);
-      if (w.then === 'board') { const dw = doorWorld(0); w.tx = dw.x; w.tz = dw.z; }
-    }
-    if (w.then === 'board' && d < 0.6) {
-      scene.remove(w.p);
-      walkers.splice(i, 1);
-      onboard.push({ dest: w.dest }); updateSeated();
-      addMoney(fareFor(), '', 'fare'); sound.coin();
-      continue;
-    }
-    if (w.then === 'back') { // quay về trạm
-      const S = stopsState.find(s => Math.hypot(s.st.wait.x - w.p.position.x, s.st.wait.z - w.p.position.z) < 25);
-      if (S) { w.tx = S.st.wait.x; w.tz = S.st.wait.z; w.then = 'wait2'; w.S = S; }
-      else { w.then = 'leave'; }
-    }
-    if (w.then === 'wait2' && d < 0.4) { w.S.waiting.push({ p: w.p, dest: w.dest, state: 'wait' }); walkers.splice(i, 1); continue; }
-    if (w.then === 'leave' && d < 0.3) { w.tx += (Math.random() - 0.5) * 10; w.tz += (Math.random() - 0.5) * 10; }
-    if (w.then === 'leave' && w.life <= 0) {
-      w.p.scale.multiplyScalar(0.9);
-      if (w.p.scale.x < 0.1) { scene.remove(w.p); walkers.splice(i, 1); }
-    }
+    if (d > 0.2) { const q = Math.min(d, 2.6 * dt); w.p.position.x += dx / d * q; w.p.position.z += dz / d * q; w.p.rotation.y = Math.atan2(dx, dz); animWalk(w.p, tNow, 1); }
+    if (w.then === 'board' && (d < 0.5 || w.life < 0)) { scene.remove(w.p); walkers.splice(i, 1); onboard.push({ dest: w.dest }); updateSeated(); addMoney(fareFor(), '', 'fare'); sound.coin(); continue; }
+    if (w.then === 'leave' && w.life <= 0) { w.p.scale.multiplyScalar(0.9); if (w.p.scale.x < 0.1) { scene.remove(w.p); walkers.splice(i, 1); } }
   }
-  // khách chờ: vẫy tay / nhảy khi xe tới gần
-  const near = stopsState[route.k];
-  for (const S of stopsState) for (const w of S.waiting) {
-    if (S === near && drv && Math.hypot(drv.x - S.st.x, drv.z - S.st.z) < 45) animHop(w.p, tNow);
-    else animIdle(w.p, tNow);
-  }
+  for (const S of stopsState) { const d = drv ? Math.hypot(drv.x - S.st.x, drv.z - S.st.z) : 999, v = d < 150; for (const w of S.waiting) { w.p.visible = v; if (v) d < 40 && trip && S.st.k === trip.k ? animHop(w.p, tNow) : animIdle(w.p, tNow); } }
+}
+const marker = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 13).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#3aff8a', transparent: true, opacity: 0.4, depthWrite: false })); marker.renderOrder = 3; marker.visible = false;
+// mũi tên chỉ đường trên mặt đường
+const CHN = 13, chev = (() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-0.9, 0, -0.7, 0, 0, 0.5, 0, 0, 1.2, -0.9, 0, 0, 0.9, 0, -0.7, 0.9, 0, 0], 3)); g.setIndex([0, 3, 2, 0, 2, 1, 4, 1, 2, 4, 2, 5]); const m = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: '#ffb020', transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }), CHN); m.frustumCulled = false; m.renderOrder = 3; m.visible = false; return m; })();
+const M4 = new THREE.Matrix4();
+function updateChevrons() {
+  const on = save.arrows && mode === 'drive' && !save.free && trip && trip.phase !== 'end'; chev.visible = !!on; if (!on) return; const o = {}, s0 = Math.ceil((trip.s + model.o.L / 2 + 6) / 8) * 8, end = route.stops[trip.k].s; let n = 0;
+  for (let i = 0; i < CHN; i++) { const s = s0 + i * 8; if (s > end - 4 || s > route.L - 2) break; route.at(s, 0, o); const l = Math.max(0, !o.e.two ? o.e.h - 2.1 : o.e.h * 0.5); route.at(s, l, o); M4.makeRotationY(Math.atan2(o.tx, o.tz)); M4.setPosition(o.x, 0.045, o.z); chev.setMatrixAt(n++, M4); } chev.count = n; chev.instanceMatrix.needsUpdate = true;
 }
 
-// vùng dừng phát sáng
-const marker = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#3aff8a', transparent: true, opacity: 0.4, depthWrite: false }));
-marker.renderOrder = 3;
-
 // ===== Điều khiển =====
-const keys = new Set();
-const inp = { throttle: 0, brake: 0, steer: 0, steerAbs: false, handbrake: false, toggleReverse: false };
-const touch = { gas: false, brake: false, left: false, right: false, wheel: 0, wheelHeld: false, tilt: 0 };
+const keys = new Set(), inp = { throttle: 0, brake: 0, steer: 0, steerAbs: false, handbrake: false, toggleReverse: false, coast: false };
+const touch = { brake: false, left: false, right: false, wheel: 0, wheelHeld: false, tilt: 0 };
+let lever = 0, leverHeld = false, street = '', limNow = 40, indYaw = 0;
+const LV_MAX = 70;
 let look = { yaw: 0, pitch: 0, drag: false, lx: 0, ly: 0, t: 0 };
 addEventListener('keydown', e => {
-  if (mode !== 'drive') { if (e.key === 'Escape') closeTopSheet(); return; }
-  const k = e.key.toLowerCase();
-  if (!keys.has(k)) {
-    if (k === 'f') toggleDoors();
-    if (k === 'c') cycleCam();
-    if (k === 'r') inp.toggleReverse = true;
-    if (k === 'h') sound.horn(true);
-    if (k === 'q') drv.ind = drv.ind === -1 ? 0 : -1;
-    if (k === 'e') drv.ind = drv.ind === 1 ? 0 : 1;
-    if (k === 'm') { sound.next(); showRadio(); }
-    if (k === 'escape' || k === 'p') pauseGame();
-  }
-  keys.add(k);
-  if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+  if (mode !== 'drive') { if (e.key === 'Escape') closeTopSheet(); return; } const k = e.key.toLowerCase();
+  if (!keys.has(k)) ({ f: toggleDoors, c: cycleCam, r: toggleReverse, h: () => sound.horn(true), q: () => setInd(-1), e: () => setInd(1), m: () => { sound.next(); showRadio(); }, n: toggleEngine, ' ': toggleHand, l: toggleLim, v: toggleMir, escape: pauseGame, p: pauseGame })[k]?.();
+  keys.add(k); if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
 });
 addEventListener('keyup', e => { const k = e.key.toLowerCase(); keys.delete(k); if (k === 'h') sound.horn(false); });
 addEventListener('blur', () => { keys.clear(); sound.horn(false); });
-
+const setInd = (d) => { drv.ind = drv.ind === d ? 0 : d; indYaw = 0; sound.tick(); };
+function toggleReverse() { if (Math.abs(drv.v) > 0.5) return toast('Dừng hẳn rồi mới đổi số'); drv.gear *= -1; lever = 0; toast(drv.gear < 0 ? 'Số lùi' : 'Số tiến', 1); }
+function toggleHand() { drv.handbrake = !drv.handbrake; if (drv.handbrake) lever = 0; sound.tick(); }
+function toggleEngine() { if (drv.engineOn && Math.abs(drv.v) > 0.5) return toast('Dừng xe rồi mới tắt máy'); drv.engineOn = !drv.engineOn; lever = 0; if (drv.engineOn) { sound.burst(0.7, 180, 1, 0.5, 'lowpass'); sound.tone(60, 0.7, 'sawtooth', 0.12, 0, 110); } else sound.burst(0.4, 140, 1, 0.3, 'lowpass'); }
+function toggleLim() { save.lim = save.lim ? 0 : 1; persist(); toast(save.lim ? 'Bật giới hạn tốc độ' : 'Tắt giới hạn, tự canh tốc độ nhé', 1.6); }
+function toggleMir() { save.mir = save.mir ? 0 : 1; persist(); mirRect = null; }
+function toggleDoors() { if (!drv.doors && Math.abs(drv.v) > 0.6) return toast('Dừng xe rồi mới mở cửa'); drv.doors = !drv.doors; lever = 0; sound.door(drv.doors); }
 function readInput(dt) {
-  const up = keys.has('w') || keys.has('arrowup') || touch.gas;
-  const dn = keys.has('s') || keys.has('arrowdown') || touch.brake;
-  const kl = keys.has('a') || keys.has('arrowleft') || touch.left;
-  const kr = keys.has('d') || keys.has('arrowright') || touch.right;
-  inp.throttle += ((up ? 1 : 0) - inp.throttle) * Math.min(1, dt * (up ? 3 : 10));
-  inp.brake += ((dn ? 1 : 0) - inp.brake) * Math.min(1, dt * (dn ? 4 : 12));
-  if (inp.throttle < 0.02) inp.throttle = 0; if (inp.brake < 0.02) inp.brake = 0;
-  inp.handbrake = keys.has(' ') || touch.hand;
-  if (touch.wheelHeld || Math.abs(touch.wheel) > 0.001) { inp.steer = touch.wheel; inp.steerAbs = true; }
-  else if (save.steer === 'tilt' && isTouch && tiltOn) { inp.steer = touch.tilt; inp.steerAbs = true; }
-  else { inp.steer = (kr ? 1 : 0) - (kl ? 1 : 0); inp.steerAbs = false; }
-  if (!touch.wheelHeld && touch.wheel !== 0) { touch.wheel *= Math.pow(0.004, dt); if (Math.abs(touch.wheel) < 0.01) touch.wheel = 0; setWheelUI(); }
-}
-
-function toggleDoors() {
-  if (!drv) return;
-  if (!drv.doors && Math.abs(drv.v) > 1.2) { toast('Dừng xe rồi mới mở cửa'); return; }
-  drv.doors = !drv.doors; sound.door(drv.doors);
-  $('tDoor').classList.toggle('on', drv.doors);
+  const up = keys.has('w') || keys.has('arrowup'), dn = keys.has('s') || keys.has('arrowdown') || touch.brake, kl = keys.has('a') || keys.has('arrowleft') || touch.left, kr = keys.has('d') || keys.has('arrowright') || touch.right;
+  if (up) { if (drv.handbrake) { drv.handbrake = false; } lever = Math.min(1, lever + dt * 0.55); } if (dn) lever = 0;
+  if (lever > 0.04 && drv.handbrake && leverHeld) drv.handbrake = false;
+  // cần ga = tốc độ muốn đạt, xe tự giữ
+  let tg = lever * LV_MAX / 3.6; if (drv.gear < 0) tg = Math.min(tg, 2.4); else if (save.lim) tg = Math.min(tg, limNow / 3.6); tg = Math.min(tg, drv.spec.vmax / 3.6); const er = tg - Math.abs(drv.v);
+  const th = lever > 0.03 ? Math.max(0, Math.min(1, er * 0.75 + (tg > 0 ? 0.16 : 0))) : 0; inp.throttle += (th - inp.throttle) * Math.min(1, dt * 5); if (inp.throttle < 0.01) inp.throttle = 0; inp.coast = lever <= 0.03 || er < -0.6;
+  inp.brake += ((dn ? 1 : 0) - inp.brake) * Math.min(1, dt * (dn ? 3.2 : 12)); if (inp.brake < 0.02) inp.brake = 0; inp.tg = tg;
+  if (touch.wheelHeld || Math.abs(touch.wheel) > 0.001) { inp.steer = touch.wheel; inp.steerAbs = true; } else if (save.steer === 'tilt' && isTouch && tiltOn) { inp.steer = touch.tilt; inp.steerAbs = true; } else { inp.steer = (kr ? 1 : 0) - (kl ? 1 : 0); inp.steerAbs = false; }
+  if (!touch.wheelHeld && touch.wheel !== 0) { touch.wheel *= Math.pow(0.004, dt); if (Math.abs(touch.wheel) < 0.01) touch.wheel = 0; } setWheelUI();
 }
 function cycleCam() { setCam((camMode + 1) % 3); }
-function setCam(m) {
-  camMode = m;
-  if (m === 0) { model.body.add(camera); camera.position.copy(model.o.eye); camera.fov = 72; }
-  else { scene.add(camera); camera.fov = 60; }
-  camera.updateProjectionMatrix();
-  look.yaw = 0; look.pitch = 0;
-  toast(['Buồng lái', 'Phía sau xe', 'Trên cao'][m], 1);
-}
-
-// cảm ứng: vô lăng
-let tiltOn = false;
-function setWheelUI() { $('wheelSvg').style.transform = `rotate(${touch.wheel * 150}deg)`; }
+function setCam(m) { camMode = m; if (m === 0) model.body.add(camera); else scene.add(camera); camera.fov = m ? 60 : (innerWidth / innerHeight > 1.9 ? 66 : 72); camera.updateProjectionMatrix(); look.yaw = look.pitch = 0; camV.set(1e5, 0, 0); mirRect = null; }
+let tiltOn = false, wheelShown = 9;
+function setWheelUI() { const w = isTouch && touch.wheelHeld ? touch.wheel : drv ? drv.steer * 1.9 : 0; if (Math.abs(w - wheelShown) > 0.004) { wheelShown = w; $('wheelSvg').style.transform = `rotate(${Math.max(-1, Math.min(1, w)) * 150}deg)`; } }
 function bindTouch() {
-  const wheel = $('wheel');
-  let a0 = 0, w0 = 0, pid = null;
-  const ang = (e) => { const r = wheel.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)); };
-  wheel.addEventListener('pointerdown', e => { pid = e.pointerId; wheel.setPointerCapture(pid); a0 = ang(e); w0 = touch.wheel; touch.wheelHeld = true; e.preventDefault(); });
-  wheel.addEventListener('pointermove', e => {
-    if (e.pointerId !== pid) return;
-    let a = ang(e), d = a - a0; if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2;
-    w0 += d / (150 * Math.PI / 180); a0 = a; touch.wheel = Math.max(-1, Math.min(1, w0)); setWheelUI();
-  });
-  const end = e => { if (e.pointerId !== pid) return; pid = null; touch.wheelHeld = false; };
-  wheel.addEventListener('pointerup', end); wheel.addEventListener('pointercancel', end);
-  const hold = (id, key) => {
-    const el = $(id);
-    el.addEventListener('pointerdown', e => { touch[key] = true; el.classList.add('on'); el.setPointerCapture(e.pointerId); e.preventDefault(); sound.init(); });
-    const up = () => { touch[key] = false; el.classList.remove('on'); };
-    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up); el.addEventListener('lostpointercapture', up);
-  };
-  hold('pGas', 'gas'); hold('pBrake', 'brake'); hold('bL', 'left'); hold('bR', 'right'); hold('tHand', 'hand');
-  $('tDoor').addEventListener('pointerdown', e => { e.preventDefault(); toggleDoors(); });
-  $('tRev').addEventListener('pointerdown', e => { e.preventDefault(); inp.toggleReverse = true; });
-  $('tHorn').addEventListener('pointerdown', e => { e.preventDefault(); sound.horn(true); });
-  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('tHorn').addEventListener(ev, () => sound.horn(false));
+  const wheel = $('wheel'); let a0 = 0, w0 = 0, pid = null; const ang = (e) => { const r = wheel.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)); };
+  wheel.addEventListener('pointerdown', e => { pid = e.pointerId; try { wheel.setPointerCapture(pid); } catch (x) {} a0 = ang(e); w0 = touch.wheel; touch.wheelHeld = true; e.preventDefault(); });
+  wheel.addEventListener('pointermove', e => { if (e.pointerId !== pid) return; let a = ang(e), d = a - a0; if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; w0 = Math.max(-1.05, Math.min(1.05, w0 + d / 2.4)); a0 = a; touch.wheel = Math.max(-1, Math.min(1, w0)); });
+  const end = e => { if (e.pointerId === pid) { pid = null; touch.wheelHeld = false; } }; for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) wheel.addEventListener(ev, end);
+  const hold = (id, k) => { const el = $(id); el.addEventListener('pointerdown', e => { touch[k] = true; el.classList.add('on'); try { el.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); sound.init(); }); const up = () => { touch[k] = false; el.classList.remove('on'); }; for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, up); };
+  hold('pBrake', 'brake'); hold('bL', 'left'); hold('bR', 'right');
+  // cần ga: kéo tới đâu giữ tới đó
+  const lv = $('lever'), set = e => { const r = lv.getBoundingClientRect(); lever = Math.max(0, Math.min(1, 1 - (e.clientY - r.top - 24) / (r.height - 48))); if (lever < 0.05) lever = 0; };
+  let lp = null; lv.addEventListener('pointerdown', e => { lp = e.pointerId; leverHeld = true; try { lv.setPointerCapture(lp); } catch (x) {} set(e); sound.init(); e.preventDefault(); }); lv.addEventListener('pointermove', e => { if (e.pointerId === lp) set(e); }); for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) lv.addEventListener(ev, e => { if (e.pointerId === lp) { lp = null; leverHeld = false; } });
+  const tap = (id, f) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); sound.init(); if (mode === 'drive') f(); });
+  tap('tDoor', toggleDoors); tap('tRev', toggleReverse); tap('tHand', toggleHand); tap('tEng', toggleEngine); tap('tL', () => setInd(-1)); tap('tR', () => setInd(1)); tap('tLim', toggleLim); tap('tHorn', () => sound.horn(true)); for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('tHorn').addEventListener(ev, () => sound.horn(false));
   if (save.steer === 'tilt') enableTilt();
 }
 let tiltBound = false;
-function enableTilt() {
-  if (tiltBound) return; tiltBound = true;
-  addEventListener('deviceorientation', e => {
-    if (e.beta == null) return; tiltOn = true;
-    const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
-    let v = ang === 90 ? e.beta : ang === -90 || ang === 270 ? -e.beta : e.gamma;
-    touch.tilt = Math.max(-1, Math.min(1, v / 28));
-  });
-}
-function applySteerMode() {
-  const w = save.steer === 'wheel' || !isTouch;
-  $('wheel').classList.toggle('hide', save.steer !== 'wheel');
-  $('bL').classList.toggle('hide', save.steer !== 'buttons');
-  $('bR').classList.toggle('hide', save.steer !== 'buttons');
-}
-// nhìn quanh bằng chuột / vuốt màn hình
+function enableTilt() { if (tiltBound) return; tiltBound = true; addEventListener('deviceorientation', e => { if (e.beta == null) return; tiltOn = true; const a = (screen.orientation && screen.orientation.angle) || window.orientation || 0; const v = a === 90 ? e.beta : a === -90 || a === 270 ? -e.beta : e.gamma; touch.tilt = Math.max(-1, Math.min(1, v / 28)); }); }
+function applySteerMode() { $('wheel').classList.toggle('hide', isTouch && save.steer !== 'wheel'); $('bL').classList.toggle('hide', !isTouch || save.steer !== 'buttons'); $('bR').classList.toggle('hide', !isTouch || save.steer !== 'buttons'); }
 function bindLook() {
-  const el = renderer.domElement;
-  el.addEventListener('pointerdown', e => { look.drag = true; look.lx = e.clientX; look.ly = e.clientY; look.t = 0; sound.init(); });
-  addEventListener('pointermove', e => {
-    if (!look.drag) return;
-    const dx = e.clientX - look.lx, dy = e.clientY - look.ly; look.lx = e.clientX; look.ly = e.clientY;
-    look.yaw -= dx * 0.005; look.pitch -= dy * 0.004;
-    look.yaw = Math.max(-2.4, Math.min(2.4, look.yaw)); look.pitch = Math.max(-0.7, Math.min(0.5, look.pitch));
-    orbit.a -= dx * 0.008; orbit.h = Math.max(0.5, Math.min(14, orbit.h + dy * 0.03)); if (mode !== 'drive') orbit.user = true;
-  });
+  const el = renderer.domElement; el.addEventListener('pointerdown', e => { look.drag = true; look.lx = e.clientX; look.ly = e.clientY; look.t = 0; sound.init(); });
+  addEventListener('pointermove', e => { if (!look.drag) return; const dx = e.clientX - look.lx, dy = e.clientY - look.ly; look.lx = e.clientX; look.ly = e.clientY; look.yaw = Math.max(-2.4, Math.min(2.4, look.yaw - dx * 0.005)); look.pitch = Math.max(-0.7, Math.min(0.5, look.pitch - dy * 0.004)); orbit.a -= dx * 0.008; orbit.h = Math.max(0.5, Math.min(14, orbit.h + dy * 0.03)); if (mode !== 'drive') orbit.user = true; });
   addEventListener('pointerup', () => { look.drag = false; });
-  el.addEventListener('wheel', e => { orbit.r = Math.max(8, Math.min(40, orbit.r + e.deltaY * 0.02)); }, { passive: true });
+  el.addEventListener('wheel', e => { if (mode === 'drive') lever = Math.max(0, Math.min(1, lever - e.deltaY * 0.0006)); else orbit.r = Math.max(8, Math.min(40, orbit.r + e.deltaY * 0.02)); }, { passive: true });
 }
 
 // ===== Camera =====
-const orbit = { a: 0.4, h: 3.5, r: 16, user: false };
-const camV = new THREE.Vector3(), camT = new THREE.Vector3(), tmpV = new THREE.Vector3();
-let shake = 0;
+const orbit = { a: 0.4, h: 3.5, r: 16, user: false }, camV = new THREE.Vector3(1e5, 0, 0), camT = new THREE.Vector3(), tmpV = new THREE.Vector3(); let shake = 0;
 function updateCamera(dt) {
-  if (!drv) return;
-  const fx = Math.sin(drv.yaw), fz = Math.cos(drv.yaw);
+  if (!drv) return; const fx = Math.sin(drv.yaw), fz = Math.cos(drv.yaw);
   if (mode === 'drive' && camMode === 0) {
-    if (!look.drag) { look.t += dt; if (look.t > 1.2) { look.yaw *= Math.pow(0.05, dt); look.pitch *= Math.pow(0.05, dt); } }
-    const bob = Math.sin(tNow * 9) * 0.004 * Math.min(1, Math.abs(drv.v) / 8) + (drv.offroad ? Math.sin(tNow * 23) * 0.02 : 0);
-    camera.position.set(model.o.eye.x, model.o.eye.y + bob + (Math.random() - 0.5) * shake * 0.1, model.o.eye.z);
-    // nhìn về phía cửa phải khi dừng ở trạm
-    camera.rotation.set(-0.16 + look.pitch, Math.PI + look.yaw, 0);
+    if (!look.drag) { look.t += dt; if (look.t > 1) { look.yaw *= Math.pow(0.05, dt); look.pitch *= Math.pow(0.05, dt); } }
+    const bob = Math.sin(tNow * 9) * 0.004 * Math.min(1, Math.abs(drv.v) / 8) + (drv.offroad ? Math.sin(tNow * 23) * 0.015 : 0), e = model.o.eye;
+    camera.position.set(e.x, e.y + 0.1 + bob + (Math.random() - 0.5) * shake * 0.1, e.z + 0.3); camera.rotation.set(-0.1 + look.pitch, Math.PI + look.yaw - drv.steer * 0.35 * Math.min(1, Math.abs(drv.v) / 4 + 0.3), 0);
   } else if (mode === 'drive') {
-    const back = camMode === 1 ? model.o.L * 0.75 + 7 : 26, up = camMode === 1 ? model.o.H + 2.6 : 20;
-    const a = look.yaw;
-    const bx = -Math.sin(drv.yaw + a) * back, bz = -Math.cos(drv.yaw + a) * back;
-    camT.set(drv.x + bx, drv.y + up, drv.z + bz);
-    const gy = world.heightAt(camT.x, camT.z) + 1.5; if (camT.y < gy) camT.y = gy;
-    camV.lerp(camT, Math.min(1, dt * 4));
-    if (camV.distanceTo(camT) > 60) camV.copy(camT);
-    camera.position.copy(camV);
-    tmpV.set(drv.x + fx * 5, drv.y + 1.8, drv.z + fz * 5);
-    camera.lookAt(tmpV);
-    if (!look.drag) look.yaw *= Math.pow(0.1, dt);
+    const back = camMode === 1 ? model.o.L * 0.6 + 6 : 24, up = camMode === 1 ? model.o.H + 2 : 24, a = look.yaw; camT.set(drv.x - Math.sin(drv.yaw + a) * back, up, drv.z - Math.cos(drv.yaw + a) * back);
+    if (camV.distanceTo(camT) > 60) camV.copy(camT); camV.lerp(camT, Math.min(1, dt * 5)); camera.position.copy(camV); camera.lookAt(tmpV.set(drv.x + fx * 5, 1.8, drv.z + fz * 5)); if (!look.drag) look.yaw *= Math.pow(0.1, dt);
   } else {
     // xoay quanh xe ở menu/garage
     if (!look.drag) { orbit.t = (orbit.t || 0) + dt; const base = mode === 'garage' ? 0.42 : 0.4, amp = mode === 'garage' ? 0.18 : 0.3; orbit.a += (base + Math.sin(orbit.t * 0.18) * amp - orbit.a) * Math.min(1, dt * 0.8); }
@@ -573,246 +351,115 @@ function updateCamera(dt) {
   shake *= Math.pow(0.02, dt);
 }
 
-// ===== Gương chiếu hậu =====
+// ===== Gương chiếu hậu: khung gương lớn ở hai góc =====
+let ovS = null, ovC = null, ovQ = [], mirRect = null, mirN = 0;
+function setupOverlay() { ovS = new THREE.Scene(); ovC = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1); ovQ = model.mirrors.slice(0, 2).map(m => { const q = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m.mesh.material), uv = q.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i)); ovS.add(q); return q; }); mirRect = null; }
+function layoutMirrors() { const on = save.mir && camMode === 0 && mode === 'drive'; for (const i of ['mL', 'mR']) $(i).classList.toggle('hide', !on); for (const q of model.mirrors.slice(0, 2)) q.holder.visible = !on; for (const q of model.arms) q.visible = !on; mirRect = on ? ['mL', 'mR'].map(i => $(i).getBoundingClientRect()) : []; ovC.right = innerWidth; ovC.top = innerHeight; ovC.updateProjectionMatrix(); mirRect.forEach((r, i) => { ovQ[i].position.set(r.left + r.width / 2, innerHeight - r.top - r.height / 2, 0); ovQ[i].scale.set(r.width - 6, r.height - 6, 1); }); }
 function renderMirrors() {
-  if (!(mode === 'drive' && camMode === 0) || !model.mirrors) return;
-  const every = save.q === 'low' ? 3 : save.q === 'mid' ? 2 : 1;
-  if (frameN % every) return;
-  for (const m of model.mirrors) m.mesh.visible = false;
-  for (const m of model.mirrors) {
-    if (save.q !== 'high' && m.name === 'center' && frameN % (every * 2)) continue;
-    renderer.setRenderTarget(m.rt);
-    renderer.render(scene, m.cam);
-  }
-  renderer.setRenderTarget(null);
-  for (const m of model.mirrors) m.mesh.visible = true;
+  if (mode !== 'drive' || camMode !== 0) return; if (save.q === 'low' && frameN % 2) return; mirN++; const M = model.mirrors, m = mirN % 5 === 4 ? M[2] : M[mirN % 2];
+  for (const q of M) q.mesh.visible = false; const sm = rainMesh.visible; rainMesh.visible = false; renderer.setRenderTarget(m.rt); renderer.clear(); renderer.render(scene, m.cam); renderer.setRenderTarget(null); for (const q of M) q.mesh.visible = true; rainMesh.visible = sm;
 }
-
-// ===== Đèn xe =====
 let blinkT = 0, blinkOn = false;
 function updateLights(dt) {
-  const L = model.lightMats, night = world.map.night;
-  blinkT += dt; if (blinkT > 0.4) { blinkT = 0; blinkOn = !blinkOn; if (drv.ind && mode === 'drive') sound.tick(); }
-  L.tail.color.set(inp.brake > 0.1 || Math.abs(drv.v) < 0.1 ? '#ff2a1a' : night ? '#c01a10' : '#8a1010');
-  L.ind.color.set(drv.ind && blinkOn ? '#ffb020' : '#6a4a10');
-  L.rev.color.set(drv.gear < 0 ? '#ffffff' : '#9a9a9a');
-  L.head.color.set(night ? '#ffffff' : '#e8e8dc');
-  L.cabin.color.set(night ? '#fffbe8' : '#d8dce4');
-  if (spot && spot.visible) {
-    const fx = Math.sin(drv.yaw), fz = Math.cos(drv.yaw);
-    spot.position.set(drv.x + fx * (model.o.L / 2 + 0.3), drv.y + 1.1, drv.z + fz * (model.o.L / 2 + 0.3));
-    spotT.position.set(drv.x + fx * 30, drv.y, drv.z + fz * 30);
-  }
+  const L = model.lightMats, night = world.night > 0.5 || save.rain; blinkT += dt; if (blinkT > 0.4) { blinkT = 0; blinkOn = !blinkOn; if (drv.ind && mode === 'drive') sound.tick(); }
+  L.tail.color.set(inp.brake > 0.1 || drv.handbrake ? '#ff2a1a' : night ? '#c01a10' : '#8a1010'); L.ind.color.set(drv.ind && blinkOn ? '#ffb020' : '#6a4a10'); L.rev.color.set(drv.gear < 0 ? '#ffffff' : '#9a9a9a'); L.head.color.set(night ? '#ffffff' : '#e8e8dc'); L.cabin.color.set(night ? '#fffbe8' : '#d8dce4');
+  $('tL').classList.toggle('on', drv.ind < 0 && blinkOn); $('tR').classList.toggle('on', drv.ind > 0 && blinkOn);
+  if (spot.visible) { const fx = Math.sin(drv.yaw), fz = Math.cos(drv.yaw), l = model.o.L / 2; spot.position.set(drv.x + fx * (l + 0.3), 1.1, drv.z + fz * (l + 0.3)); spotT.position.set(drv.x + fx * 30, 0, drv.z + fz * 30); }
+  if (save.rain) { const a = (Math.sin(tNow * 3.4) * 0.5 + 0.5) * 1.5 - 0.1; for (const g of model.wip) g.rotation.z = a; } else for (const g of model.wip) g.rotation.z = 1.45;
 }
 
 // ===== Bản đồ nhỏ =====
 const mini = $('mini').getContext('2d');
 function drawMini() {
-  const c = mini, S = 300, cx = S / 2, cy = S / 2, sc = 0.55;
-  c.clearRect(0, 0, S, S);
-  c.save(); c.beginPath(); c.arc(cx, cy, S / 2 - 4, 0, 7); c.clip();
-  c.fillStyle = world.map.night ? '#2a3550' : '#cfe8c0'; c.fillRect(0, 0, S, S);
-  const sy = Math.sin(drv.yaw), cyw = Math.cos(drv.yaw);
-  const tr = (x, z) => { const dx = x - drv.x, dz = z - drv.z; const f = dx * sy + dz * cyw, r = dx * -cyw + dz * sy; return [cx + r * sc, cy - f * sc]; };
-  const P = world.path;
-  // nước
-  const wt = world.water;
-  c.fillStyle = '#7ec8e8';
-  if (wt.lake) { const [a, b] = tr(wt.lake.x, wt.lake.z); c.beginPath(); c.arc(a, b, (wt.lake.rx + wt.lake.rz) / 2 * sc, 0, 7); c.fill(); }
-  c.strokeStyle = world.map.night ? '#8890a8' : '#ffffff'; c.lineWidth = 14; c.lineJoin = 'round'; c.beginPath();
-  for (let i = 0; i <= P.n; i += 3) { const k = i % P.n; const [a, b] = tr(P.x[k], P.z[k]); i ? c.lineTo(a, b) : c.moveTo(a, b); }
-  c.stroke();
-  c.strokeStyle = world.map.night ? '#5a6280' : '#9aa4b8'; c.lineWidth = 3; c.stroke();
-  for (const a of traffic.agents) { const [x, y] = tr(a.x, a.z); if (Math.abs(x - cx) < S && Math.abs(y - cy) < S) { c.fillStyle = a.type === 'moto' ? '#ff9a3d' : '#4a6af0'; c.fillRect(x - 3, y - 3, 6, 6); } }
-  world.stops.forEach((st, k) => {
-    const [x, y] = tr(st.x, st.z);
-    const on = k === route.k;
-    c.fillStyle = on ? '#ff7a1a' : '#2fbf6f'; c.beginPath(); c.arc(x, y, on ? 12 : 7, 0, 7); c.fill();
-    c.strokeStyle = '#fff'; c.lineWidth = 3; c.stroke();
-    if (on) { c.fillStyle = '#fff'; c.font = `800 14px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(k + 1, x, y + 1); }
-  });
-  c.restore();
-  // xe mình
-  c.fillStyle = '#ff3a2a'; c.strokeStyle = '#fff'; c.lineWidth = 4;
-  c.beginPath(); c.moveTo(cx, cy - 16); c.lineTo(cx + 11, cy + 12); c.lineTo(cx, cy + 6); c.lineTo(cx - 11, cy + 12); c.closePath(); c.stroke(); c.fill();
-  // mũi tên chỉ trạm khi xa
-  const st = world.stops[route.k]; const [sx, syy] = tr(st.x, st.z);
-  const d = Math.hypot(sx - cx, syy - cy);
-  if (d > S / 2 - 16) { const a = Math.atan2(syy - cy, sx - cx); c.save(); c.translate(cx + Math.cos(a) * (S / 2 - 20), cy + Math.sin(a) * (S / 2 - 20)); c.rotate(a); c.fillStyle = '#ff7a1a'; c.beginPath(); c.moveTo(14, 0); c.lineTo(-8, -10); c.lineTo(-8, 10); c.fill(); c.restore(); }
+  const c = mini, S = 300, h = S / 2, sc = 0.95, sy = Math.sin(drv.yaw), cy = Math.cos(drv.yaw), nt = world.night > 0.5, tr = (x, z) => { const dx = x - drv.x, dz = z - drv.z; return [h + (dx * -cy + dz * sy) * sc, h * 1.2 - (dx * sy + dz * cy) * sc]; };
+  c.clearRect(0, 0, S, S); c.save(); c.beginPath(); c.arc(h, h, h - 4, 0, 7); c.clip(); c.fillStyle = nt ? '#2a3147' : '#e6ddcd'; c.fillRect(0, 0, S, S);
+  c.fillStyle = nt ? '#24485e' : '#8fd0e8'; for (const w of world.waters) { let ok = false; for (let i = 0; i < w.length; i += 8) if (Math.abs(w[i] - drv.x) < 420 && Math.abs(w[i + 1] - drv.z) < 420) { ok = true; break; } if (!ok) continue; c.beginPath(); for (let i = 0; i < w.length; i += 2) { const q = tr(w[i], w[i + 1]); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); } c.fill(); }
+  c.lineCap = c.lineJoin = 'round'; c.strokeStyle = nt ? '#6d7894' : '#ffffff'; for (const e of world.edges) { const x = e.p[0] - drv.x, z = e.p[1] - drv.z; if (x * x + z * z > (190 + e.L) ** 2) continue; c.lineWidth = Math.max(4, e.h * 1.7 * sc); c.beginPath(); for (let i = 0; i < e.p.length; i += 2) { const q = tr(e.p[i], e.p[i + 1]); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); } c.stroke(); }
+  if (route && !save.free) {
+    c.strokeStyle = '#ff7a1a'; c.lineWidth = 7; c.beginPath(); let pen = false; for (let i = Math.max(0, trip.i - 2); i < route.n; i += 2) { const dx = route.x[i] - drv.x, dz = route.z[i] - drv.z; if (dx * dx + dz * dz > 40000) { if (i > trip.i + 160) break; pen = false; continue; } const q = tr(route.x[i], route.z[i]); pen ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); pen = true; } c.stroke();
+    const mk = (x, z, on) => { let [a, b] = tr(x, z); const dx = a - h, dy = b - h, d = Math.hypot(dx, dy); if (d > h - 18) { if (!on) return; a = h + dx / d * (h - 18); b = h + dy / d * (h - 18); } c.fillStyle = on ? '#e8452c' : '#2fbf6f'; c.beginPath(); c.arc(a, b, on ? 12 : 7, 0, 7); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 3; c.stroke(); };
+    route.stops.forEach((s, k) => k > trip.k && mk(s.x, s.z, 0)); if (trip.lost > 1) mk(route.x[trip.i], route.z[trip.i], 1); else mk(route.stops[trip.k].x, route.stops[trip.k].z, 1);
+  }
+  c.restore(); c.save(); c.translate(h, h * 1.2); c.fillStyle = '#1452a8'; c.strokeStyle = '#fff'; c.lineWidth = 4; c.beginPath(); c.moveTo(0, -17); c.lineTo(12, 13); c.lineTo(0, 7); c.lineTo(-12, 13); c.closePath(); c.stroke(); c.fill(); c.restore();
 }
-
-function buildProgressDots() {
-  if (!world) return;
-  $('hProg').innerHTML = world.stops.map((s, k) => `<i class="${k < route.k ? 'done' : k === route.k ? 'now' : ''}"></i>`).join('');
-}
+function dots() { $('hProg').innerHTML = save.free || !route ? '' : route.stops.map((s, k) => `<i class="${k < trip.k ? 'done' : k === trip.k ? 'now' : ''}"></i>`).join(''); }
 
 // ===== Vòng lặp chính =====
-let gaugeT = 0, miniT = 0, hudT = 0;
-function onCrash(power, what) {
-  const fine = Math.round((15000 + power * 6000) * world.map.mult / 1000) * 1000;
-  addMoney(-fine, 'va chạm', 'fine');
-  rating = Math.max(0, rating - 6); comfort = Math.max(0, comfort - 15);
-  toast(what === 'static' ? 'Ối! Đâm vào vật cản' : 'Ối! Va chạm xe khác');
-  sound.crash(power); shake = 1; route.lapStats.crash++;
+let gaugeT = 0, miniT = 0, hudT = 0, redA = null, redL = 0;
+function onCrash(power, what) { const st = what === 'static'; if (st && power < 2.4) return; comfort = Math.max(0, comfort - 15); sound.crash(power); shake = 1; if (trip) trip.crash++; penal(Math.round((15000 + power * 5000) / 1000) * 1000, 'va chạm', 6, st ? 'Ối! Quệt vào tường' : 'Ối! Va chạm xe khác'); }
+function rules(dt) {
+  const n = drv.near, e = n.e; if (!e) return; const dir = n.tx * Math.sin(drv.yaw) + n.tz * Math.cos(drv.yaw) >= 0 ? 1 : -1;
+  if (n.over < 0.5) { if (e.name && e.name !== street) { street = e.name; $('hStreet').textContent = street; } if (e.lim !== limNow) { limNow = e.lim; $('hLimit').textContent = limNow; } }
+  const A = e.sig[dir > 0 ? 0 : 1], left = (dir > 0 ? e.L - n.s : n.s) - model.o.L / 2;
+  if (A && A === redA && redL > A.stop - 0.4 && left <= A.stop - 0.4 && drv.v > 0.8 && world.light(A) === 2) { trip && trip.red++; penal(150000, 'vượt đèn đỏ', 8, 'Vượt đèn đỏ!'); sound.crash(0.5); } redA = A; redL = left;
+  const sg = $('hSig'); if (A && left < 70 && left > A.stop - 4) { const s = world.light(A); sg.className = 'sig s' + s; sg.textContent = world.lightLeft(A); } else sg.className = 'sig hide';
+  const over = Math.abs(drv.kmh) > limNow + 6; $('hLimit').classList.toggle('over', over); if (over) { overT += dt; if (overT > 5) { overT = -7; penal(60000, 'quá tốc độ', 4, 'Bị phạt nguội vì quá tốc độ!'); } } else overT = Math.max(0, overT - dt);
+  if (drv.offroad && n.over > 0.4 && Math.abs(drv.v) > 2 && missMsgT <= 0) { toast('Xe đang leo vỉa hè!'); rating = Math.max(0, rating - 1); missMsgT = 5; }
+  if (!e.two && dir < 0 && n.over < -0.5 && drv.v > 2.5 && missMsgT <= 0 && e.c < 5) { toast('Đi ngược chiều!'); rating = Math.max(0, rating - 2); missMsgT = 6; }
+  // xi nhan tự tắt sau khi rẽ xong
+  if (drv.ind) { indYaw += Math.abs(Math.atan2(Math.sin(drv.yaw - (rules.y ?? drv.yaw)), Math.cos(drv.yaw - (rules.y ?? drv.yaw)))); if (indYaw > 0.75 && Math.abs(drv.steer) < 0.06) { drv.ind = 0; indYaw = 0; } } rules.y = drv.yaw;
+}
+function step(dt) {
+  tNow += dt; frameN++; if (!world || !drv) return;
+  if (mode === 'drive') {
+    readInput(dt); for (let i = 0; i < 2; i++) drv.update(dt / 2, inp, traffic.agents, onCrash); rules(dt);
+    if (onboard.length) { const q = Math.max(0, Math.abs(drv.lonAcc) - 3) + Math.max(0, Math.abs(drv.latAcc) - 2.6); comfort = Math.max(0, Math.min(100, comfort - q * dt * 6 + dt * 1.5)); if (q > 1.4 && missMsgT <= 0) { toast('Khách bị xóc! Nhẹ tay thôi'); missMsgT = 6; } } else comfort = Math.min(100, comfort + dt * 4);
+    missMsgT -= dt; save.stats.km += Math.abs(drv.v) * dt / 1000;
+    if (save.free) { hint(''); $('nav').classList.remove('open'); $('nIcon').textContent = '🧭'; $('nTop').textContent = 'Lái tự do · ' + street; marker.visible = false; } else updateTrip(dt);
+    sound.engine(drv.rpm, inp.throttle, Math.abs(drv.kmh), drv.spec.electric, drv.engineOn);
+    hudT -= dt; if (hudT <= 0) { hudT = 0.1; $('hSpd').textContent = Math.round(Math.abs(drv.kmh)); $('hStars').textContent = (rating / 20).toFixed(1).replace('.', ','); hudUI(); }
+  } else sound.engine(750, 0, 0, drv.spec.electric, false);
+  traffic.update(dt, tNow, drv, { honk: a => mode === 'drive' && sound.moto(Math.hypot(a.x - drv.x, a.z - drv.z)) });
+  updateWalkers(dt); world.update(tNow, dt); if (frameN % 3 === 0) world.stream(drv.x, drv.z); updateLights(dt); updateChevrons(); updateCamera(dt);
+}
+function hudUI() {
+  $('knob').style.bottom = (lever * 100) + '%'; $('fillG').style.height = (lever * 100) + '%'; $('lvTxt').textContent = Math.round(drv.gear < 0 ? lever * 9 : Math.min(lever * LV_MAX, save.lim ? limNow : 999));
+  const c = (i, v) => $(i).classList.toggle('on', !!v); c('tDoor', drv.doors); c('tHand', drv.handbrake); c('tRev', drv.gear < 0); c('tLim', save.lim); c('tEng', drv.engineOn); $('tEng').innerHTML = drv.engineOn ? 'TẮT<br>MÁY' : 'NỔ<br>MÁY'; $('tEng').classList.toggle('call', !drv.engineOn);
+  $('tLim').innerHTML = 'GIỚI<br>HẠN'; const T = trip; $('tDoor').classList.toggle('call', !!(T && !save.free && ((T.service && T.service.phase === 'done' && drv.doors) || (T.park === 2 && !drv.doors)))); $('tHand').classList.toggle('call', !!(T && T.park === 1 && !drv.handbrake));
 }
 function tick() {
-  requestAnimationFrame(tick);
-  const dt = Math.min(0.05, clock.getDelta());
-  tNow += dt; frameN++;
-  if (!world || !drv) return;
-  if (mode === 'drive') {
-    readInput(dt);
-    const sub = 2;
-    for (let i = 0; i < sub; i++) drv.update(dt / sub, inp, traffic.agents, onCrash);
-    inp.toggleReverse = false;
-    // lái êm
-    if (onboard.length) {
-      const harsh = Math.max(0, Math.abs(drv.lonAcc) - 2.6) + Math.max(0, Math.abs(drv.latAcc) - 2.4);
-      comfort = Math.max(0, Math.min(100, comfort - harsh * dt * 6 + dt * 1.5));
-      if (harsh > 1.2 && missMsgT <= 0) { toast('Khách bị xóc! Lái nhẹ nhàng thôi'); missMsgT = 6; }
-    } else comfort = Math.min(100, comfort + dt * 4);
-    missMsgT -= dt;
-    // quá tốc độ
-    const over = drv.kmh > world.map.speedLimit + 5;
-    $('hLimit').classList.toggle('over', over);
-    if (over) { overT += dt; if (overT > 4) { overT = -6; addMoney(-Math.round(50000 * world.map.mult / 1000) * 1000, 'phạt quá tốc độ', 'fine'); rating = Math.max(0, rating - 4); toast('Bị phạt nguội vì chạy quá tốc độ!'); } }
-    else overT = Math.max(0, overT - dt);
-    save.stats.km += Math.abs(drv.v) * dt / 1000;
-    updateRoute(dt);
-    sound.engine(drv.rpm, inp.throttle, Math.abs(drv.kmh), drv.spec.electric, true);
-    hudT -= dt; if (hudT <= 0) { hudT = 0.1; $('hSpd').textContent = Math.round(Math.abs(drv.kmh)); $('hStars').textContent = '★'.repeat(Math.max(1, Math.round(rating / 20))) + '☆'.repeat(5 - Math.max(1, Math.round(rating / 20))); }
-  } else {
-    sound.engine(750, 0, 0, drv.spec.electric, mode !== 'loading');
-  }
-  traffic.update(dt, tNow, drv, { honk: (a) => { if (mode === 'drive') sound.moto(Math.hypot(a.x - drv.x, a.z - drv.z)); } });
-  updateWalkers(dt);
-  world.update(tNow);
-  updateLights(dt);
-  updateCamera(dt);
-  // bóng đổ theo xe
-  const sd = world.map.sunDir;
-  sun.position.set(drv.x + sd[0] * 120, drv.y + sd[1] * 120, drv.z + sd[2] * 120);
-  sun.target.position.set(drv.x, drv.y, drv.z);
-  world.sky.position.copy(camera.getWorldPosition(tmpV));
+  requestAnimationFrame(tick); const dt = Math.min(0.05, clock.getDelta()); if (window.__hold) return; step(dt); if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0; } draw(dt);
+}
+function draw(dt) {
+  if (!world || !drv) return; const d = world.time.sunDir; sun.position.set(drv.x + d[0] * 110, d[1] * 110, drv.z + d[2] * 110); sun.target.position.set(drv.x, 0, drv.z);
+  if (window.__freeCam) { const f = window.__freeCam; if (camera.parent !== scene) scene.add(camera); camera.position.set(...f.pos); camera.lookAt(...f.look); camera.fov = f.fov || 60; camera.updateProjectionMatrix(); }
+  scene.updateMatrixWorld(); world.sky.position.setFromMatrixPosition(camera.matrixWorld); if (rainMesh.visible) { rainMesh.material.uniforms.t.value = tNow; rainMesh.material.uniforms.v.value.set(Math.sin(drv.yaw) * drv.v, 0, Math.cos(drv.yaw) * drv.v); }
   renderer.shadowMap.needsUpdate = true;
   if (mode === 'drive') {
-    gaugeT -= dt;
-    if (gaugeT <= 0 && model.gauge && camMode === 0) {
-      gaugeT = 1 / 12;
-      const d = new Date();
-      drawGauge(model.gauge, { kmh: drv.kmh, vmax: drv.spec.vmax, rpm: drv.rpm, power: drv.power, electric: drv.spec.electric, gear: drv.gear < 0 ? 'R' : (Math.abs(drv.v) < 0.1 ? 'N' : 'D'), doors: drv.doors, clock: d.toTimeString().slice(0, 5), ind: drv.ind, blinkOn, handbrake: inp.handbrake });
-    }
-    miniT -= dt; if (miniT <= 0) { miniT = 1 / 15; drawMini(); }
-    renderMirrors();
+    gaugeT -= dt; if (gaugeT <= 0 && camMode === 0) { gaugeT = 1 / 12; const m = Math.floor(world.time.clock + (tNow - (trip ? trip.t0 : 0)) / 20); drawGauge(model.gauge, { kmh: drv.kmh, vmax: drv.spec.vmax, rpm: drv.engineOn ? drv.rpm : 0, power: drv.power, electric: drv.spec.electric, gear: drv.gear < 0 ? 'R' : Math.abs(drv.v) < 0.1 ? 'N' : 'D', doors: drv.doors, clock: String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'), ind: drv.ind, blinkOn, handbrake: drv.handbrake }); }
+    miniT -= dt; if (miniT <= 0) { miniT = 1 / 10; drawMini(); } renderMirrors();
   }
-  if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0; }
-  if (window.__freeCam) { const f = window.__freeCam; if (camera.parent !== scene) scene.add(camera); camera.position.set(...f.pos); camera.lookAt(...f.look); camera.fov = 60; camera.updateProjectionMatrix(); }
-  renderer.render(scene, camera);
+  renderer.clear(); renderer.render(scene, camera);
+  if (!mirRect) layoutMirrors(); if (mirRect.length) { const s = renderer.shadowMap.needsUpdate; renderer.clearDepth(); renderer.render(ovS, ovC); }
 }
 
-// ===== Giao diện: menu, bản đồ, garage =====
-function refreshMoney() {
-  const s = fmtMoney(save.money);
-  $('menuMoney').textContent = s; $('hMoney').textContent = s;
-  for (const el of document.querySelectorAll('.moneyTxt')) el.textContent = s;
-}
+// ===== Giao diện =====
+function refreshMoney() { const s = fmtMoney(save.money); $('menuMoney').textContent = s; $('hMoney').textContent = fmtShort(save.money); for (const el of document.querySelectorAll('.moneyTxt')) el.textContent = s; }
 function refreshMenu() {
-  refreshMoney();
-  const b = BUSES.find(x => x.id === save.bus), line = LINES.find(l => l.id === b.line);
-  $('menuBus').textContent = b.fullName;
-  $('menuBusInfo').textContent = `${line.name} • ${b.tier} • ${b.cap} khách • ${b.vmax} km/h`;
+  refreshMoney(); const b = BUSES.find(x => x.id === save.bus), l = level(), r = ro(); $('menuBus').textContent = b.fullName; $('menuBusInfo').textContent = `${b.tier} · ${b.cap} khách · ${b.vmax} km/h`;
+  $('menuMapName').textContent = `Hà Nội · Cấp ${l} – ${RANKS[l - 1]}`; const a = XP[l - 1], z = XP[l] || a + 1; $('xpBar').style.width = (l >= 10 ? 100 : (save.xp - a) / (z - a) * 100) + '%';
+  $('menuRoute').textContent = save.free ? 'Lái tự do' : `Tuyến ${r.ref} · ${save.half ? 'nửa chuyến về bến' : 'cả vòng'}`; $('menuRouteInfo').textContent = `${TIMES[save.time].name}${save.rain ? ' · trời mưa' : ''}${save.free ? '' : ' · ' + ((save.half ? r.half : r.len) / 1000).toFixed(1).replace('.', ',') + ' km'}`;
 }
-const sheets = ['maps', 'garage', 'music', 'settings', 'pause', 'summary', 'dialog'];
 let sheetStack = [];
-function openSheet(id) {
-  $(id).classList.remove('hide');
-  sheetStack.push(id);
-  if (id === 'maps') renderMaps();
-  if (id === 'garage') openGarage();
-  if (id === 'music') renderMusic();
-  if (id === 'settings') renderSettings();
-}
-function closeSheet(id) {
-  $(id).classList.add('hide');
-  sheetStack = sheetStack.filter(s => s !== id);
-  if (id === 'garage') closeGarage();
-  if (id === 'settings' && pendingQ) { pendingQ = false; persistNow(); location.reload(); }
-}
+function openSheet(id) { $(id).classList.remove('hide'); sheetStack.push(id); if (id === 'shift') renderShift(); if (id === 'garage') openGarage(); if (id === 'music') renderMusic(); if (id === 'settings') renderSettings(); }
+function closeSheet(id) { $(id).classList.add('hide'); sheetStack = sheetStack.filter(s => s !== id); if (id === 'garage') closeGarage(); if (id === 'settings' && pendingQ) { pendingQ = false; persistNow(); location.reload(); } }
 function closeTopSheet() { const id = sheetStack[sheetStack.length - 1]; if (id && id !== 'summary') { closeSheet(id); if (id === 'pause') resume(); } }
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { sound.ui(); closeSheet(b.closest('.screen').id); }));
+function ask(title, text, okLabel, onOk) { $('dTitle').textContent = title; $('dText').textContent = text; $('dOk').textContent = okLabel; openSheet('dialog'); $('dOk').onclick = () => { closeSheet('dialog'); onOk(); }; $('dNo').onclick = () => closeSheet('dialog'); }
 
-function ask(title, text, okLabel, onOk) {
-  $('dTitle').textContent = title; $('dText').textContent = text; $('dOk').textContent = okLabel;
-  openSheet('dialog');
-  $('dOk').onclick = () => { closeSheet('dialog'); onOk(); };
-  $('dNo').onclick = () => closeSheet('dialog');
-}
-
-// --- Bản đồ ---
-function mapThumb(m) {
-  const c = canvas(420, 220), x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 0, 0, 220); g.addColorStop(0, m.sky.top); g.addColorStop(1, m.sky.bottom);
-  x.fillStyle = g; x.fillRect(0, 0, 420, 220);
-  const r = rng(m.shape.seed);
-  if (m.night) { x.fillStyle = '#fff'; for (let i = 0; i < 40; i++) x.fillRect(r() * 420, r() * 110, 2, 2); }
-  x.fillStyle = m.sky.sun; x.beginPath(); x.arc(330, 60, 26, 0, 7); x.fill();
-  // núi xa
-  x.fillStyle = m.night ? '#2a2f55' : '#8fb0a0';
-  x.beginPath(); x.moveTo(0, 160); for (let i = 0; i <= 10; i++) x.lineTo(i * 42, 120 + r() * 40); x.lineTo(420, 220); x.lineTo(0, 220); x.fill();
-  // nhà
-  const pal = m.buildings.palette;
-  let px = 0;
-  while (px < 420) {
-    const w = 26 + r() * 30, h = m.buildings.kind === 'tower' ? 40 + r() * 110 : m.buildings.kind === 'hotel' ? 40 + r() * 80 : 30 + r() * 40;
-    x.fillStyle = pal[Math.floor(r() * pal.length)]; x.fillRect(px, 185 - h, w - 2, h);
-    x.fillStyle = m.night ? 'rgba(255,220,140,.9)' : 'rgba(40,60,90,.35)';
-    for (let wy = 185 - h + 8; wy < 175; wy += 14) for (let wx = px + 5; wx < px + w - 8; wx += 10) if (!m.night || r() < 0.6) x.fillRect(wx, wy, 5, 7);
-    if (m.buildings.roof === 'tile') { x.fillStyle = '#9a4a2a'; x.beginPath(); x.moveTo(px - 3, 185 - h); x.lineTo(px + w / 2, 185 - h - 14); x.lineTo(px + w + 1, 185 - h); x.fill(); }
-    if (m.buildings.roof === 'pointy') { x.fillStyle = '#c0533a'; x.beginPath(); x.moveTo(px - 2, 185 - h); x.lineTo(px + w / 2, 185 - h - 22); x.lineTo(px + w, 185 - h); x.fill(); }
-    px += w;
-  }
-  x.fillStyle = '#5b5f68'; x.fillRect(0, 185, 420, 35); x.fillStyle = '#ffcf3f'; for (let i = 0; i < 420; i += 40) x.fillRect(i, 201, 22, 4);
-  // xe buýt nhỏ
-  x.fillStyle = '#ff8a3d'; roundRect(x, 150, 160, 110, 40, 8); x.fill(); x.fillStyle = '#bfe8ff'; for (let i = 0; i < 4; i++) x.fillRect(158 + i * 24, 166, 18, 14);
-  x.fillStyle = '#1d2b4f'; x.beginPath(); x.arc(175, 200, 9, 0, 7); x.arc(240, 200, 9, 0, 7); x.fill();
-  return c;
-}
-function renderMaps() {
-  const list = $('mapList'); list.innerHTML = '';
-  for (const m of MAPS) {
-    const owned = save.maps.includes(m.id);
-    const b = document.createElement('button');
-    b.className = 'mapC' + (m.id === save.map ? ' sel' : '');
-    b.appendChild(mapThumb(m));
-    const inn = document.createElement('div'); inn.className = 'in';
-    inn.innerHTML = `<b></b><span></span><br><span class="tag ${owned ? '' : 'lock'}"></span>`;
-    inn.querySelector('b').textContent = m.name;
-    inn.querySelector('span').textContent = `${m.sub} • thu nhập x${m.mult}`;
-    inn.querySelector('.tag').textContent = owned ? (m.id === save.map ? 'Đang chạy' : 'Chạy tuyến này') : 'Mở khóa ' + fmtShort(m.price);
-    b.appendChild(inn);
-    b.onclick = () => {
-      sound.ui();
-      if (owned) { if (m.id !== save.map) { save.map = m.id; persist(); closeSheet('maps'); switchMap(m.id); } else closeSheet('maps'); }
-      else if (save.money >= m.price) ask('Mở khóa ' + m.name + '?', `Trả ${fmtMoney(m.price)} để mở tuyến ${m.name}. Thu nhập ở đây gấp ${m.mult} lần Hà Nội.`, 'Mở khóa', () => { save.money -= m.price; save.maps.push(m.id); save.map = m.id; persist(); refreshMoney(); sound.cash(); closeSheet('maps'); switchMap(m.id); });
-      else toast('Cần thêm ' + fmtMoney(m.price - save.money) + ' để mở ' + m.name);
-    };
-    list.appendChild(b);
-  }
-  for (const n of COMING) {
-    const d = document.createElement('div'); d.className = 'mapC soon';
-    const c = canvas(420, 220), x = c.getContext('2d'); x.fillStyle = '#dfe3ea'; x.fillRect(0, 0, 420, 220); x.fillStyle = '#9aa0ae'; x.font = `800 44px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(n, 210, 110);
-    d.appendChild(c);
-    const inn = document.createElement('div'); inn.className = 'in'; inn.innerHTML = '<b></b><span class="tag">Sắp ra mắt</span>'; inn.querySelector('b').textContent = n;
-    d.appendChild(inn); list.appendChild(d);
+// --- Chọn ca, chọn tuyến ---
+function applyShift() { persist(); if (model) { setRoute(); setDest(); applyTime(); traffic.reset(); world.stream(drv.x, drv.z, true); traffic.fill(drv.x, drv.z, true); traffic.clearNear(drv.x, drv.z, 14); dots(); refreshMenu(); updateSeated(); } }
+function renderShift() {
+  const seg = (id, items, cur, f) => { const e = $(id); e.innerHTML = ''; for (const [v, t] of items) { const b = document.createElement('button'); b.textContent = t; b.className = String(v) === String(cur) ? 'on' : ''; b.onclick = () => { sound.ui(); f(v); applyShift(); renderShift(); }; e.appendChild(b); } };
+  seg('segMode', [[0, 'Chạy tuyến'], [1, 'Lái tự do']], save.free ? 1 : 0, v => save.free = v); seg('segTime', Object.values(TIMES).map(t => [t.id, t.name]), save.time, v => save.time = v); seg('segRain', [[0, 'Khô ráo'], [1, 'Trời mưa']], save.rain, v => save.rain = v); seg('segHalf', [[1, 'Nửa chuyến (ngắn)'], [0, 'Cả vòng']], save.half ? 1 : 0, v => save.half = v);
+  $('rtBox').classList.toggle('hide', !!save.free); const L = $('rtList'), l = level(); L.innerHTML = ''; let lv = 0;
+  for (const r of routes) {
+    if (r.lv !== lv) { lv = r.lv; const h = document.createElement('div'); h.className = 'lvH'; h.textContent = `Cấp ${lv} · ${RANKS[lv - 1]}` + (lv > l ? ` (cần ${XP[lv - 1]} điểm)` : ''); L.appendChild(h); }
+    const b = document.createElement('button'), ok = r.lv <= l; b.className = 'rt' + (r.ref === save.route ? ' sel' : '') + (ok ? '' : ' lock'); b.innerHTML = '<i></i><div><b></b><span></span><small></small></div>'; b.querySelector('i').textContent = r.ref; b.querySelector('b').textContent = r.name; b.querySelector('span').textContent = r.via;
+    b.querySelector('small').textContent = `${((save.half ? r.half : r.len) / 1000).toFixed(1).replace('.', ',')} km · ${save.half ? r.nh : r.n} trạm · về ${say(r.to).replace('Điểm trung chuyển ', '').replace('Trạm trung chuyển xe buýt ', '')}`;
+    b.onclick = () => { if (!ok) return toast('Lên cấp ' + r.lv + ' để mở tuyến ' + r.ref); sound.ui(); save.route = r.ref; applyShift(); renderShift(); }; L.appendChild(b);
   }
 }
-async function switchMap(id) {
-  mode = 'loading';
-  await loadMap(id, true);
-  setBus(save.bus);
-  toMenu();
-}
-
 // --- Garage ---
 let gLine = 0, gSel = null;
 const thumbCache = new Map();
@@ -909,7 +556,7 @@ function showPreview(id) {
   if (preview && preview.spec.id === id) return;
   if (preview) { scene.remove(preview.root); disposeTree(preview.root); preview = null; }
   if (id === save.bus) { model.root.visible = true; return; }
-  preview = buildBus(BUSES.find(b => b.id === id), { route: world.map.route, dest: world.map.name.toUpperCase() });
+  preview = buildBus(BUSES.find(b => b.id === id), { route: ro().ref, dest: 'HÀ NỘI' });
   preview.root.position.copy(model.root.position); preview.root.rotation.copy(model.root.rotation);
   for (const w of preview.wheels) w.spin.rotation.x = 0;
   scene.add(preview.root);
@@ -946,88 +593,49 @@ function showRadio() { $('hRadio').textContent = sound.musicOn ? '♪ ' + sound.
 $('hRadio').addEventListener('click', () => { sound.next(); showRadio(); });
 $('hRadio').style.pointerEvents = 'auto';
 
+
 // --- Cài đặt ---
 let pendingQ = false;
 function renderSettings() {
   for (const b of $('segQ').children) { b.classList.toggle('on', b.dataset.v === save.q); b.onclick = () => { if (save.q !== b.dataset.v) { save.q = b.dataset.v; persist(); pendingQ = true; } renderSettings(); }; }
-  for (const b of $('segS').children) {
-    b.classList.toggle('on', b.dataset.v === save.steer);
-    b.onclick = async () => {
-      save.steer = b.dataset.v; persist(); applySteerMode();
-      if (save.steer === 'tilt') {
-        try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) {}
-        enableTilt();
-        setTimeout(() => { if (!tiltOn) toast('Máy này chưa cho dùng cảm biến nghiêng'); }, 1200);
-      }
-      renderSettings();
-    };
-  }
+  for (const b of $('segS').children) { b.classList.toggle('on', b.dataset.v === save.steer); b.onclick = async () => { save.steer = b.dataset.v; persist(); applySteerMode(); if (save.steer === 'tilt') { try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) {} enableTilt(); setTimeout(() => { if (!tiltOn) toast('Máy này chưa cho dùng cảm biến nghiêng'); }, 1200); } renderSettings(); }; }
+  for (const [id, k] of [['segM', 'mir'], ['segA', 'arrows']]) for (const b of $(id).children) { b.classList.toggle('on', +b.dataset.v === save[k]); b.onclick = () => { save[k] = +b.dataset.v; persist(); mirRect = null; renderSettings(); }; }
   $('volSfx').value = save.sfx;
 }
 $('volSfx').oninput = e => { save.sfx = +e.target.value; sound.setSfxVol(save.sfx); persist(); };
-$('bReset').onclick = () => ask('Chơi lại từ đầu?', 'Toàn bộ tiền, xe và bản đồ đã mở sẽ bị xóa.', 'Xóa và chơi lại', () => { save = DEFAULT(); save.q = guessQuality(); persistNow(); setTimeout(() => location.reload(), 100); });
+$('bReset').onclick = () => ask('Chơi lại từ đầu?', 'Toàn bộ tiền, xe và cấp bậc sẽ bị xóa.', 'Xóa và chơi lại', () => { save = DEFAULT(); save.v2 = 1; save.q = guessQuality(); persistNow(); setTimeout(() => location.reload(), 100); });
 
-// --- Menu / chế độ ---
-function toMenu() {
-  mode = 'menu';
-  sound.horn(false);
-  $('menu').classList.remove('hide'); $('hud').classList.add('hide'); $('touch').classList.add('hide');
-  hint('');
-  marker.visible = false;
-  if (camera.parent !== scene) scene.add(camera);
-  drv.doors = false;
-  refreshMenu();
-}
+function toMenu() { mode = 'menu'; sound.horn(false); sound.rain(false); $('menu').classList.remove('hide'); $('hud').classList.add('hide'); $('touch').classList.add('hide'); hint(''); marker.visible = false; mirRect = null; if (camera.parent !== scene) scene.add(camera); refreshMenu(); }
 function startDrive() {
-  sound.init();
-  mode = 'drive';
-  $('menu').classList.add('hide'); $('hud').classList.remove('hide');
-  if (isTouch) { $('touch').classList.remove('hide'); applySteerMode(); }
-  if (!marker.parent) scene.add(marker);
-  setCam(camMode);
-  camV.copy(camera.position);
-  updateSeated(); refreshMoney(); buildProgressDots(); setDest(); showRadio();
-  sound.announce('Xin chào quý khách. Điểm dừng tiếp theo, ' + world.stops[route.k].name);
+  sound.init(); mode = 'drive'; $('menu').classList.add('hide'); $('hud').classList.remove('hide'); $('touch').classList.remove('hide'); document.body.classList.toggle('desk', !isTouch); applySteerMode(); setCam(camMode); updateSeated(); refreshMoney(); dots(); setDest(); showRadio(); street = ''; $('hLate').textContent = ''; sound.rain(!!save.rain); redA = null; trip.t0 = trip.phase === 'check' ? tNow : trip.t0;
 }
 function pauseGame() { if (mode !== 'drive') return; mode = 'pause'; sound.horn(false); openSheet('pause'); }
 function resume() { mode = 'drive'; }
+function newTrip() { resetTrip(); placeAtStart(); dots(); updateSeated(); setDest(); traffic.reset(); world.stream(drv.x, drv.z, true); traffic.fill(drv.x, drv.z, true); traffic.clearNear(drv.x, drv.z, 14); }
 $('bPlay').onclick = () => { sound.ui(); startDrive(); };
-$('bMaps').onclick = () => { sound.init(); sound.ui(); openSheet('maps'); };
-$('bGarage').onclick = () => { sound.init(); sound.ui(); openSheet('garage'); };
-$('bMusic').onclick = () => { sound.init(); sound.ui(); openSheet('music'); };
-$('bSettings').onclick = () => { sound.init(); sound.ui(); openSheet('settings'); };
+for (const [b, s] of [['bShift', 'shift'], ['bGarage', 'garage'], ['bMusic', 'music'], ['bSettings', 'settings']]) $(b).onclick = () => { sound.init(); sound.ui(); openSheet(s); };
 $('bFull').onclick = () => { try { const p = document.documentElement.requestFullscreen?.(); p && p.catch(() => toast('Trình duyệt không cho toàn màn hình ở đây')); screen.orientation?.lock?.('landscape').catch(() => {}); } catch (e) {} };
-$('hPause').onclick = () => pauseGame();
-$('hCam').onclick = () => cycleCam();
-$('pResume').onclick = () => { closeSheet('pause'); resume(); };
-$('pMusic').onclick = () => openSheet('music');
-$('pSettings').onclick = () => openSheet('settings');
-$('pMenu').onclick = () => { closeSheet('pause'); toMenu(); };
-$('sGo').onclick = () => { closeSheet('summary'); mode = 'drive'; sound.announce('Điểm dừng tiếp theo, ' + world.stops[route.k].name); };
-$('sMenu').onclick = () => { closeSheet('summary'); toMenu(); };
+$('hPause').onclick = pauseGame; $('hCam').onclick = cycleCam;
+$('pResume').onclick = () => { closeSheet('pause'); resume(); }; $('pMusic').onclick = () => openSheet('music'); $('pSettings').onclick = () => openSheet('settings');
+$('pRescue').onclick = () => { // kéo xe về giữa làn đường gần nhất
+  closeSheet('pause'); const o = {}; if (save.free || trip.phase === 'check') { const n = drv.near, d = !n.e.two || n.tx * Math.sin(drv.yaw) + n.tz * Math.cos(drv.yaw) >= 0 ? 1 : -1; world.at(n.e, d > 0 ? n.s : n.e.L - n.s, d, n.e.two ? n.e.h * 0.5 : 0, o); } else { const s = Math.min(trip.s, route.stops[trip.k].s - 12); route.at(Math.max(2, s), 0, o); route.at(Math.max(2, s), o.e.two ? o.e.h * 0.5 : 0, o); trip.i = Math.max(1, s / 2 | 0); trip.lost = 0; }
+  drv.place(o.x, o.z, Math.atan2(o.tx, o.tz)); lever = 0; traffic.clearNear(o.x, o.z, 14); resume(); addMoney(-Math.min(50000, save.money), 'cứu hộ', 'fine');
+};
+$('pRestart').onclick = () => { closeSheet('pause'); newTrip(); resume(); }; $('pMenu').onclick = () => { closeSheet('pause'); newTrip(); toMenu(); };
+$('sGo').onclick = () => { closeSheet('summary'); newTrip(); resume(); }; $('sMenu').onclick = () => { closeSheet('summary'); newTrip(); toMenu(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) { pauseGame(); try { sound.ctx && sound.ctx.suspend(); } catch (e) {} } else { try { sound.ctx && sound.ctx.resume(); } catch (e) {} } });
 
-// ===== Khởi động =====
 async function boot(data) {
-  loadSave(data);
-  sound.musicVol = save.music; sound.sfxVol = save.sfx; sound.musicOn = save.musicOn; sound.track = save.track || 0;
-  window.claude?.hot?.snapshot?.(() => ({ save }));
-  progress(0.05, 'Đang tải phông chữ…');
-  try { await Promise.race([document.fonts.load('800 40px "Baloo 2"'), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
-  setupRenderer();
-  bindTouch(); bindLook(); checkRot();
-  await loadMap(save.map, true);
-  setBus(save.bus);
-  toMenu();
-  orbit.a = 0.4;
-  clock.getDelta();
-  tick();
-  // gắn đơn vị cài đặt điện thoại
-  if ('serviceWorker' in navigator && location.protocol === 'https:' && window.self === window.top) {
-    try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
-  }
-  window.__game = { advanceStop, lapComplete, onCrash, sound, get onboard() { return onboard; }, get drv() { return drv; }, get world() { return world; }, get route() { return route; }, setCam, startDrive, toMenu, openSheet, closeSheet, inp, keys, save, get mode() { return mode; }, get model() { return model; }, toggleDoors, renderer, camera, scene, loadMap, setBus, look, orbit };
+  loadSave(data); sound.musicVol = save.music; sound.sfxVol = save.sfx; sound.musicOn = save.musicOn; sound.track = save.track || 0; window.claude?.hot?.snapshot?.(() => ({ save }));
+  progress(0.08, 'Đang tải bản đồ Hà Nội…'); const D = loadCityData(); try { await Promise.race([Promise.all(['500', '800'].map(w => document.fonts.load(w + ' 40px "Baloo 2"', 'Phố Hàng Đào'))), new Promise(r => setTimeout(r, 2500))]); } catch (e) {} const d = await D;
+  setupRenderer(); setMirrorRes(save.q); bindTouch(); bindLook(); checkRot(); progress(0.4, 'Đang trải nhựa 102 km đường…'); await frame(); await frame();
+  world = new City(d, save.q); scene.add(world.root); routes = world.routes(); if (ro().lv > level()) save.route = routes[0].ref; progress(0.7, 'Đang xây nhà ống, treo biển phố…'); await frame();
+  traffic = new Traffic(world, save.q); scene.add(traffic.root); scene.add(marker); scene.add(chev); setBus(save.bus); setRoute(); setDest(); applyTime(); world.t = 0; world.stream(drv.x, drv.z, true); progress(0.92, 'Đang gọi xe máy ra đường…'); await frame(); traffic.fill(drv.x, drv.z, true); traffic.clearNear(drv.x, drv.z, 14);
+  toMenu(); try { renderer.compile(scene, camera); } catch (e) {} progress(1, 'Xong!'); await frame(); $('loading').classList.add('hide'); clock.getDelta(); tick();
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && window.self === window.top) { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {} }
+  window.__game = { get drv() { return drv; }, get world() { return world; }, get route() { return route; }, get trip() { return trip; }, get traffic() { return traffic; }, get mode() { return mode; }, set mode(v) { mode = v; }, get model() { return model; }, get onboard() { return onboard; }, get rating() { return rating; }, get lever() { return lever; }, set lever(v) { lever = v; }, stopsState, inp, keys, save, look, orbit, renderer, camera, scene, sound, step, draw, setCam, startDrive, toMenu, openSheet, closeSheet, setBus, applyShift, toggleDoors, toggleEngine, toggleHand, setInd, newTrip, touch };
 }
 window.addEventListener('error', e => { const m = $('loadMsg'); if (m && !$('loading').classList.contains('hide')) m.textContent = 'Lỗi: ' + e.message; });
+window.addEventListener('unhandledrejection', e => { const m = $('loadMsg'); if (m && !$('loading').classList.contains('hide')) m.textContent = 'Lỗi: ' + (e.reason?.message || e.reason); });
 const hot = window.claude?.hot;
 if (hot && hot.ready) hot.ready(boot); else boot(hot?.data ?? {});

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Xe Buýt Việt</title>
-<meta name="claude:search" content="Game lái xe buýt 3D phong cách hoạt hình Việt Nam: ngồi trong buồng lái có gương chiếu hậu, đón trả khách ở các trạm, kiếm tiền mua xe mới. Có 5 bản đồ Hà Nội, Hội An, Đà Lạt, Đà Nẵng, Sài Gòn và 100 xe buýt. Giống Bus Simulator, chơi trên trình duyệt và điện thoại.">
+<meta name="claude:search" content="Game lái xe buýt 3D ở trung tâm Hà Nội, dựng theo bản đồ thật: phố cổ, Hồ Gươm, Nhà hát Lớn, bến Long Biên. Người chơi ngồi buồng lái có gương, chạy các tuyến buýt thật, đón trả khách, vào bến, lên cấp và mua xe mới. Phong cách hoạt hình, kiểu Bus Simulator, chơi trên trình duyệt và điện thoại.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#ff8a1a">
 <meta name="mobile-web-app-capable" content="yes">
@@ -55,7 +55,7 @@ button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
 <div id="loading" class="screen">
   <svg class="busArt" viewBox="0 0 180 100" aria-hidden="true"><rect x="10" y="12" width="160" height="64" rx="16" fill="#fff"/><rect x="22" y="22" width="30" height="26" rx="5" fill="#7fd0ff"/><rect x="58" y="22" width="30" height="26" rx="5" fill="#7fd0ff"/><rect x="94" y="22" width="30" height="26" rx="5" fill="#7fd0ff"/><rect x="132" y="22" width="28" height="40" rx="5" fill="#7fd0ff"/><rect x="10" y="54" width="160" height="8" fill="#ffd23f"/><circle cx="46" cy="80" r="13" fill="#1d2b4f"/><circle cx="46" cy="80" r="5" fill="#ddd"/><circle cx="136" cy="80" r="13" fill="#1d2b4f"/><circle cx="136" cy="80" r="5" fill="#ddd"/><circle cx="158" cy="66" r="4" fill="#fff7b0"/></svg>
   <h1>Xe Buýt Việt</h1>
-  <p>Lái xe buýt khắp Việt Nam</p>
+  <p>Lái xe buýt giữa phố phường Hà Nội</p>
   <div class="bar"><i id="loadBar"></i></div>
   <div id="loadMsg">Đang chuẩn bị…</div>
 </div>
@@ -71,54 +71,58 @@ button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
 .coin{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff3a0,#ffc400 60%,#d89a00);box-shadow:inset 0 -2px 0 rgba(0,0,0,.15);flex:none}
 .mainBtns{display:flex;flex-direction:column;gap:12px;width:min(300px,46vw)}
 .mainBtns .btn{text-align:left;font-size:20px}
+.two{display:flex;gap:10px}.two .btn{flex:1;padding-inline:14px}
 .mainBtns .btn.big{font-size:26px;padding:14px 22px}
 .cur{background:var(--panel);border-radius:18px;padding:10px 14px;box-shadow:var(--sh);max-width:360px}
 .cur b{font-size:18px}
 .cur div{font-size:14px;opacity:.8}
 .bottomRow{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
 </style>
+<style>
+.xp{width:min(260px,40vw);height:8px;border-radius:5px;background:rgba(255,255,255,.35);margin-top:6px;overflow:hidden}.xp i{display:block;height:100%;background:var(--y);border-radius:5px}
+.curs{display:flex;gap:10px;flex-wrap:wrap}.osm{color:#fff;font-size:13px;opacity:.9;text-shadow:0 1px 3px rgba(0,0,0,.6);width:100%}
+</style>
 <div id="menu" class="screen hide">
   <div class="top">
-    <div class="logo">Xe Buýt Việt<small id="menuMapName">Hà Nội</small></div>
+    <div class="logo">Xe Buýt Việt<small id="menuMapName">Hà Nội</small><div class="xp"><i id="xpBar"></i></div></div>
     <div class="wallet"><span class="coin"></span><span id="menuMoney">0đ</span></div>
   </div>
   <div class="mainBtns">
-    <button class="btn big" id="bPlay">Lái xe ngay</button>
-    <button class="btn alt" id="bMaps">Bản đồ</button>
+    <button class="btn big" id="bPlay">Vào ca lái</button>
+    <button class="btn alt" id="bShift">Chọn tuyến, giờ chạy</button>
     <button class="btn alt" id="bGarage">Garage xe</button>
-    <button class="btn alt" id="bMusic">Nhạc</button>
-    <button class="btn alt" id="bSettings">Cài đặt</button>
+    <div class="two"><button class="btn alt" id="bMusic">Nhạc</button><button class="btn alt" id="bSettings">Cài đặt</button></div>
   </div>
   <div class="bottomRow">
-    <div class="cur"><b id="menuBus">Xe</b><div id="menuBusInfo"></div></div>
+    <div class="curs"><div class="cur"><b id="menuRoute"></b><div id="menuRouteInfo"></div></div><div class="cur"><b id="menuBus">Xe</b><div id="menuBusInfo"></div></div></div>
     <button class="btn alt" id="bFull">Toàn màn hình</button>
+    <div class="osm">Dữ liệu bản đồ © OpenStreetMap contributors (ODbL)</div>
   </div>
 </div>
 
-<!-- Chọn bản đồ -->
+<!-- Chọn ca -->
 <style>
 .sheet{z-index:30;background:rgba(29,43,79,.6);align-items:center;justify-content:center}
 .card{background:#fff;border-radius:24px;box-shadow:0 8px 0 rgba(0,0,0,.2);width:min(980px,100%);max-height:100%;display:flex;flex-direction:column;overflow:hidden}
-.cardHead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;background:var(--y)}
+.cardHead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 18px;background:var(--y)}
 .cardHead h2{margin:0;font-size:26px;line-height:1.1}
 .cardBody{padding:14px;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y}
 .x{width:44px;height:44px;border-radius:50%;background:#fff;font-size:24px;font-weight:800;box-shadow:0 3px 0 rgba(0,0,0,.15);flex:none}
-.maps{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
-.mapC{border-radius:18px;overflow:hidden;background:#f4f6fa;box-shadow:0 4px 0 #d8dce6;display:flex;flex-direction:column;text-align:left;padding:0}
-.mapC canvas{width:100%;height:110px;display:block}
-.mapC .in{padding:8px 12px 12px}
-.mapC b{font-size:19px;display:block;line-height:1.1}
-.mapC span{font-size:14px;opacity:.75}
-.mapC .tag{display:inline-block;margin-top:6px;font-weight:800;font-size:14px;padding:2px 10px;border-radius:10px;background:var(--g);color:#fff}
-.mapC .tag.lock{background:var(--o)}
-.mapC.sel{outline:4px solid var(--o)}
-.mapC.soon{opacity:.55}
-.mapC.soon .tag{background:#9aa0ae}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px 14px;margin-bottom:10px}
+.lvH{grid-column:1/-1;font-weight:800;font-size:17px;margin-top:8px}
+#rtList{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px}
+.rt{display:flex;gap:10px;align-items:center;text-align:left;background:#f4f6fa;border-radius:14px;padding:8px 10px;box-shadow:0 3px 0 #d8dce6;line-height:1.2}
+.rt i{font:800 21px "Baloo 2",sans-serif;background:#1452a8;color:#fff;border-radius:10px;min-width:58px;height:46px;display:grid;place-items:center;flex:none}
+.rt b,.rt span,.rt small{display:block}.rt b{font-size:15px}.rt span{font-size:13px;opacity:.8}.rt small{font-size:13px;font-weight:700;color:#c4520a}
+.rt.sel{outline:3px solid var(--o)}.rt.lock{opacity:.5}.rt.lock i{background:#8a93a6}
 </style>
-<div id="maps" class="screen sheet hide">
+<div id="shift" class="screen sheet hide">
   <div class="card">
-    <div class="cardHead"><h2>Chọn bản đồ</h2><div class="wallet" style="box-shadow:none"><span class="coin"></span><span class="moneyTxt"></span></div><button class="x" data-close aria-label="Đóng">×</button></div>
-    <div class="cardBody"><div class="maps" id="mapList"></div></div>
+    <div class="cardHead"><h2>Chọn ca lái</h2><button class="x" data-close aria-label="Đóng">×</button></div>
+    <div class="cardBody">
+      <div class="opts"><div class="seg" id="segMode"></div><div class="seg" id="segRain"></div><div class="seg" id="segTime" style="grid-column:1/-1"></div></div>
+      <div id="rtBox"><div class="seg" id="segHalf"></div><div id="rtList"></div></div>
+    </div>
   </div>
 </div>
 
@@ -199,12 +203,16 @@ input[type=range]{width:100%;accent-color:var(--o);height:30px}
       <div class="note">Máy yếu hoặc nóng thì chọn "Nhẹ".</div>
       <b style="display:block;margin-top:10px">Kiểu lái trên điện thoại</b>
       <div class="seg" id="segS"><button data-v="wheel">Vô lăng</button><button data-v="buttons">Nút trái/phải</button><button data-v="tilt">Nghiêng máy</button></div>
+      <b style="display:block;margin-top:10px">Gương lớn trên màn hình</b>
+      <div class="seg" id="segM"><button data-v="1">Bật</button><button data-v="0">Tắt</button></div>
+      <b style="display:block;margin-top:10px">Mũi tên chỉ đường trên mặt đường</b>
+      <div class="seg" id="segA"><button data-v="1">Bật</button><button data-v="0">Tắt</button></div>
       <label class="rng">Âm thanh xe<input type="range" id="volSfx" min="0" max="1" step="0.05"></label>
       <b>Phím điều khiển (máy tính)</b>
       <div class="keys">
-        <kbd>W / ↑</kbd><span>Ga</span><kbd>S / ↓</kbd><span>Phanh</span><kbd>A D / ← →</kbd><span>Lái</span>
-        <kbd>F</kbd><span>Mở / đóng cửa</span><kbd>R</kbd><span>Số lùi / tiến</span><kbd>Space</kbd><span>Phanh tay</span>
-        <kbd>H</kbd><span>Còi</span><kbd>Q / E</kbd><span>Xi nhan</span><kbd>C</kbd><span>Đổi góc nhìn</span>
+        <kbd>W / ↑</kbd><span>Đẩy cần ga lên (thả ra vẫn giữ tốc độ, lăn chuột cũng được)</span><kbd>S / ↓</kbd><span>Phanh, ga về 0</span><kbd>A D / ← →</kbd><span>Lái</span>
+        <kbd>Q / E</kbd><span>Xi nhan trái / phải</span><kbd>N</kbd><span>Nổ máy / tắt máy</span><kbd>F</kbd><span>Mở / đóng cửa</span><kbd>Space</kbd><span>Phanh tay</span>
+        <kbd>R</kbd><span>Số lùi / tiến</span><kbd>L</kbd><span>Bật / tắt giới hạn tốc độ</span><kbd>V</kbd><span>Bật / tắt gương lớn</span><kbd>H</kbd><span>Còi</span><kbd>C</kbd><span>Đổi góc nhìn</span>
         <kbd>Chuột kéo</kbd><span>Nhìn quanh buồng lái</span><kbd>M</kbd><span>Đổi bài nhạc</span><kbd>Esc</kbd><span>Tạm dừng</span>
       </div>
       <div class="row" style="justify-content:flex-start;margin-top:14px"><button class="btn alt" id="bReset">Chơi lại từ đầu</button></div>
@@ -214,95 +222,88 @@ input[type=range]{width:100%;accent-color:var(--o);height:30px}
 
 <!-- HUD khi lái -->
 <style>
-#hud{z-index:10;pointer-events:none;padding:calc(10px + var(--safeT)) calc(10px + var(--safeR)) calc(10px + var(--safeB)) calc(10px + var(--safeL));display:block}
-#hud .tl{position:absolute;left:calc(10px + var(--safeL));top:calc(10px + var(--safeT));display:flex;flex-direction:column;gap:6px;align-items:flex-start}
-.pill{background:var(--panel);border-radius:14px;padding:3px 12px;font-weight:800;font-size:17px;box-shadow:0 3px 0 rgba(29,43,79,.2);display:flex;align-items:center;gap:6px}
-.stars{color:#ffb400;letter-spacing:1px}
-.next{position:absolute;left:50%;transform:translateX(-50%);top:calc(10px + var(--safeT));background:var(--panel);border-radius:16px;padding:6px 14px 8px;box-shadow:0 3px 0 rgba(29,43,79,.2);min-width:min(320px,60vw);text-align:center}
-.next .lbl{font-size:12px;font-weight:700;opacity:.65;line-height:1}
-.next .nm{font-size:20px;font-weight:800;line-height:1.15}
-.next .info{font-size:14px;font-weight:700}
-.prog{display:flex;gap:3px;margin-top:4px}
-.prog i{flex:1;height:6px;border-radius:3px;background:#dfe3ea}
-.prog i.done{background:var(--g)}.prog i.now{background:var(--o)}
-.tr{position:absolute;right:calc(10px + var(--safeR));top:calc(10px + var(--safeT));display:flex;gap:8px;align-items:center;pointer-events:auto}
-.limit{width:50px;height:50px;border-radius:50%;background:#fff;border:6px solid #e8302a;display:grid;place-items:center;font-weight:800;font-size:19px;box-shadow:0 3px 0 rgba(0,0,0,.2)}
-.limit.over{animation:pulse .5s infinite alternate}
-@keyframes pulse{to{transform:scale(1.15)}}
-.spd{background:var(--panel);border-radius:14px;padding:2px 12px;text-align:center;box-shadow:0 3px 0 rgba(29,43,79,.2)}
-.spd b{font-size:28px;line-height:1;display:block}
-.spd span{font-size:12px;font-weight:700;opacity:.7}
-.ib{width:46px;height:46px;border-radius:14px;background:var(--panel);box-shadow:0 3px 0 rgba(29,43,79,.2);display:grid;place-items:center;font-weight:800;font-size:13px}
-.ib svg{width:24px;height:24px}
-#mini{position:absolute;left:calc(10px + var(--safeL));bottom:calc(10px + var(--safeB));width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.85);box-shadow:0 3px 0 rgba(29,43,79,.25)}
-#toast{position:absolute;left:50%;top:34%;transform:translate(-50%,-50%);font-weight:800;font-size:clamp(20px,3.4vw,30px);color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.35),0 0 12px rgba(0,0,0,.3);text-align:center;transition:opacity .3s;opacity:0;white-space:nowrap}
-#hint{position:absolute;left:50%;bottom:calc(14px + var(--safeB));transform:translateX(-50%);background:rgba(29,43,79,.85);color:#fff;font-weight:700;padding:6px 16px;border-radius:14px;font-size:16px;text-align:center;max-width:60vw}
-.pop{position:absolute;font-weight:800;font-size:20px;color:#2fbf6f;text-shadow:0 2px 0 #fff,0 0 6px #fff;animation:up 1.3s ease-out forwards;pointer-events:none}
-.pop.neg{color:#ff3a2a}
-@keyframes up{to{transform:translateY(-60px);opacity:0}}
-.radio{position:absolute;left:calc(170px + var(--safeL));bottom:calc(12px + var(--safeB));background:var(--panel);border-radius:14px;padding:2px 10px;font-weight:700;font-size:13px;box-shadow:0 3px 0 rgba(29,43,79,.2);max-width:30vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hud{z-index:10;pointer-events:none;padding:0;display:block;--p:8px}
+#hud>*{position:absolute}
+.pill{background:rgba(255,255,255,.88);border-radius:12px;padding:2px 10px;font-weight:800;font-size:15px;display:flex;align-items:center;gap:8px;height:32px;white-space:nowrap}
+.pill .coin{width:17px;height:17px}.pill em{font-style:normal;color:#e09a00}
+#tl{left:calc(var(--p) + var(--safeL));top:calc(var(--p) + var(--safeT))}
+#hLate{color:#1a8a4a}#hLate.bad{color:#d8302a}
+#nav{left:50%;transform:translateX(-50%);top:calc(var(--p) + var(--safeT));background:rgba(255,255,255,.88);border-radius:12px;padding:0 12px 0 4px;display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;max-width:min(400px,38vw);min-height:32px}
+#nIcon{font-size:24px;font-weight:800;text-align:center;line-height:1;color:#1452a8}#nIcon.hot{color:#fff;background:var(--o);border-radius:9px;padding:3px 0}
+#nTop{font-weight:800;font-size:15px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nSub,#hProg{display:none;grid-column:1/-1;padding-left:8px}
+#nav.open #nSub{display:block;font-size:13px;font-weight:700;line-height:1.25;padding-bottom:3px}#nav.open #hProg{display:flex;padding-bottom:5px}
+#hProg{gap:3px}#hProg i{flex:1;height:4px;border-radius:3px;background:#cfd5e0}#hProg i.done{background:var(--g)}#hProg i.now{background:var(--o)}
+#tr{right:calc(var(--p) + var(--safeR));top:calc(var(--p) + var(--safeT));display:flex;gap:6px;align-items:center;pointer-events:auto}
+.limit{width:36px;height:36px;border-radius:50%;background:#fff;border:5px solid #e8302a;display:grid;place-items:center;font-weight:800;font-size:14px}
+.limit.over{animation:pulse .5s infinite alternate}@keyframes pulse{to{transform:scale(1.2)}}
+.spd{background:rgba(255,255,255,.88);border-radius:12px;padding:0 10px;height:36px;display:flex;align-items:center;gap:4px;font-weight:700;font-size:13px}.spd b{font-size:23px;line-height:1;min-width:26px;text-align:right}
+.sig{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:16px;color:#fff;border:3px solid #1d2025}.s0{background:#19a85a}.s1{background:#e8a500}.s2{background:#e8302a}
+.ib{width:36px;height:36px;border-radius:11px;background:rgba(255,255,255,.88);display:grid;place-items:center}.ib svg{width:21px;height:21px}
+.mir{top:calc(50px + var(--safeT));width:clamp(104px,14.5vw,190px);aspect-ratio:12/17;border:3px solid #17181c;border-radius:12px;box-shadow:0 3px 10px rgba(0,0,0,.35)}
+#mL{left:calc(var(--p) + var(--safeL))}#mR{right:calc(var(--p) + var(--safeR))}
+#mapB{left:calc(var(--p) + var(--safeL));bottom:calc(var(--p) + var(--safeB));width:138px;text-align:center}
+#mini{width:138px;height:138px;border-radius:50%;box-shadow:0 0 0 3px rgba(255,255,255,.9);display:block}
+#hStreet{display:inline-block;margin-top:-10px;position:relative;background:#1452a8;color:#fff;border:2px solid #fff;border-radius:7px;font-weight:800;font-size:13px;padding:0 8px;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#hStreet:empty{display:none}
+#toast{left:50%;top:30%;transform:translate(-50%,-50%);font-weight:800;font-size:clamp(18px,2.8vw,28px);color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.4),0 0 12px rgba(0,0,0,.4);text-align:center;transition:opacity .3s;opacity:0;width:60vw}
+#hint{left:50%;bottom:calc(10px + var(--safeB));transform:translateX(-50%);background:rgba(29,43,79,.82);color:#fff;font-weight:700;padding:3px 14px;border-radius:12px;font-size:15px;text-align:center;max-width:36vw}
+.pop{font-weight:800;font-size:18px;color:#1fae62;text-shadow:0 1px 0 #fff,0 0 6px #fff;animation:up 1.3s ease-out forwards;white-space:nowrap;z-index:3}.pop.neg{color:#ff3a2a}@keyframes up{to{transform:translateY(46px);opacity:0}}
+#hRadio{display:none}
+.desk #hRadio{display:block;left:calc(160px + var(--safeL));bottom:10px;background:rgba(255,255,255,.88);border-radius:10px;padding:1px 10px;font-weight:700;font-size:13px}
 </style>
 <div id="hud" class="screen hide">
-  <div class="tl">
-    <div class="pill"><span class="coin"></span><span id="hMoney">0đ</span></div>
-    <div class="pill"><span class="stars" id="hStars">★★★★★</span></div>
-    <div class="pill" id="hPax">0/0</div>
-  </div>
-  <div class="next">
-    <div class="lbl" id="hLbl">TRẠM TIẾP THEO</div>
-    <div class="nm" id="hStop">—</div>
-    <div class="info" id="hInfo"></div>
-    <div class="prog" id="hProg"></div>
-  </div>
-  <div class="tr">
-    <div class="limit" id="hLimit">40</div>
-    <div class="spd"><b id="hSpd">0</b><span>km/h</span></div>
+  <div class="pill" id="tl"><span class="coin"></span><span id="hMoney">0đ</span><span><em>★</em> <span id="hStars">4,0</span></span><span><svg width="16" height="16" viewBox="0 0 24 24" fill="#1d2b4f" style="vertical-align:-2px"><circle cx="12" cy="7" r="4.5"/><path d="M3 22c0-5.500 4-8 9-8s9 2.500 9 8z"/></svg> <span id="hPax">0/0</span></span><span id="hLate"></span></div>
+  <div id="nav"><div id="nIcon">↑</div><div id="nTop"></div><div id="nSub"></div><div id="hProg"></div></div>
+  <div id="tr"><div class="sig hide" id="hSig"></div><div class="limit" id="hLimit">40</div><div class="spd"><b id="hSpd">0</b>km/h</div>
     <button class="ib" id="hCam" aria-label="Đổi góc nhìn"><svg viewBox="0 0 24 24" fill="none" stroke="#1d2b4f" stroke-width="2.4"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
-    <button class="ib" id="hPause" aria-label="Tạm dừng"><svg viewBox="0 0 24 24" fill="#1d2b4f"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
-  </div>
-  <canvas id="mini" width="300" height="300"></canvas>
-  <div class="radio" id="hRadio">♪</div>
-  <div id="toast"></div>
-  <div id="hint" class="hide"></div>
+    <button class="ib" id="hPause" aria-label="Tạm dừng"><svg viewBox="0 0 24 24" fill="#1d2b4f"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button></div>
+  <div class="mir" id="mL"></div><div class="mir" id="mR"></div>
+  <div id="mapB"><canvas id="mini" width="300" height="300"></canvas><div id="hStreet"></div></div>
+  <div id="hRadio">♪</div><div id="toast"></div><div id="hint" class="hide"></div>
 </div>
 
-<!-- Điều khiển cảm ứng -->
+<!-- Điều khiển -->
 <style>
 #touch{position:fixed;inset:0;z-index:12;pointer-events:none}
 #touch>*{pointer-events:auto;position:absolute;touch-action:none}
-#wheel{left:calc(14px + var(--safeL));bottom:calc(150px + var(--safeB));width:150px;height:150px;border-radius:50%}
-#wheel svg{width:100%;height:100%;display:block;filter:drop-shadow(0 4px 0 rgba(0,0,0,.25))}
-.lr{bottom:calc(170px + var(--safeB));width:76px;height:76px;border-radius:22px;background:rgba(255,255,255,.8);display:grid;place-items:center;font-size:30px;font-weight:800;box-shadow:0 4px 0 rgba(0,0,0,.2)}
-#bL{left:calc(14px + var(--safeL))}#bR{left:calc(102px + var(--safeL))}
-.pedal{bottom:calc(16px + var(--safeB));border-radius:18px;display:grid;place-items:center;font-weight:800;color:#fff;font-size:16px;box-shadow:0 5px 0 rgba(0,0,0,.25)}
-#pGas{right:calc(16px + var(--safeR));width:74px;height:130px;background:linear-gradient(#3fdc7f,#1aa85a)}
-#pBrake{right:calc(102px + var(--safeR));width:96px;height:84px;background:linear-gradient(#ff6a5a,#d8302a)}
-.pedal.on{transform:translateY(4px);box-shadow:0 1px 0 rgba(0,0,0,.25);filter:brightness(1.1)}
-.tb{width:60px;height:60px;border-radius:18px;background:rgba(255,255,255,.88);display:grid;place-items:center;font-weight:800;font-size:12px;box-shadow:0 4px 0 rgba(0,0,0,.2);line-height:1.05;text-align:center}
-.tb.on{background:var(--y)}
-#tDoor{right:calc(16px + var(--safeR));bottom:calc(160px + var(--safeB));width:74px;height:64px;background:var(--o);color:#fff}
-#tDoor.on{background:var(--g)}
-#tHorn{right:calc(100px + var(--safeR));bottom:calc(112px + var(--safeB))}
-#tRev{right:calc(168px + var(--safeR));bottom:calc(112px + var(--safeB))}
-#tHand{right:calc(208px + var(--safeR));bottom:calc(16px + var(--safeB))}
+#wheel{left:calc(158px + var(--safeL));bottom:calc(10px + var(--safeB));width:142px;height:142px;border-radius:50%;opacity:.86}
+#wheel svg{width:100%;height:100%;display:block}
+.lr{bottom:calc(30px + var(--safeB));width:74px;height:84px;border-radius:20px;background:rgba(255,255,255,.7);display:grid;place-items:center;font-size:28px;font-weight:800}
+#bL{left:calc(156px + var(--safeL))}#bR{left:calc(238px + var(--safeL))}
+#lever{right:calc(10px + var(--safeR));bottom:calc(10px + var(--safeB));width:62px;height:196px;border-radius:20px;background:rgba(20,28,48,.62);border:3px solid rgba(255,255,255,.85)}
+#lever .slot{position:absolute;left:50%;top:22px;bottom:22px;width:10px;margin-left:-5px;border-radius:6px;background:rgba(255,255,255,.28)}
+#fillG{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(#ffd23f,#2fbf6f);border-radius:6px}
+#knob{position:absolute;left:50%;width:54px;height:40px;margin:0 0 -20px -27px;border-radius:13px;background:linear-gradient(#ff9a3a,#ff6a12);border:3px solid #fff;display:grid;place-items:center;color:#fff;font-weight:800;font-size:18px;box-shadow:0 3px 6px rgba(0,0,0,.35)}
+#lever small{position:absolute;left:0;right:0;top:2px;text-align:center;color:#fff;font-weight:800;font-size:13px}
+#pBrake{right:calc(82px + var(--safeR));bottom:calc(10px + var(--safeB));width:84px;height:84px;border-radius:20px;background:linear-gradient(#ff6a5a,#d8302a);color:#fff;font-weight:800;font-size:16px;opacity:.92}
+#pBrake.on{filter:brightness(1.25);transform:translateY(3px)}
+.tb{width:52px;height:46px;border-radius:14px;background:rgba(255,255,255,.76);display:grid;place-items:center;font-weight:800;font-size:13px;line-height:1.05;text-align:center;padding:0}
+.tb.on{background:var(--y)}.tb.call{animation:call .7s infinite alternate}@keyframes call{to{box-shadow:0 0 0 6px rgba(255,122,26,.75)}}
+#tL,#tR{font-size:22px;color:#1a8a4a;bottom:calc(158px + var(--safeB));width:56px;height:42px}#tL.on,#tR.on{background:#ffb020;color:#fff}
+#tL{left:calc(168px + var(--safeL))}#tR{left:calc(232px + var(--safeL))}
+#tDoor{right:calc(82px + var(--safeR));bottom:calc(102px + var(--safeB));width:84px;height:50px;font-size:16px;background:rgba(255,255,255,.88)}#tDoor.on{background:var(--g);color:#fff}
+#tHand{right:calc(174px + var(--safeR));bottom:calc(10px + var(--safeB))}#tHand.on{background:var(--r);color:#fff}
+#tRev{right:calc(174px + var(--safeR));bottom:calc(62px + var(--safeB))}#tEng{right:calc(174px + var(--safeR));bottom:calc(114px + var(--safeB))}#tEng.on{background:rgba(255,255,255,.76)}
+#tHorn{right:calc(232px + var(--safeR));bottom:calc(10px + var(--safeB))}#tLim{right:calc(232px + var(--safeR));bottom:calc(62px + var(--safeB))}#tLim.on{background:#ffe08a}
+.desk #wheel{width:96px;height:96px;opacity:.8;pointer-events:none}.desk #tL,.desk #tR{bottom:112px}.desk #tL{left:150px}.desk #tR{left:212px}
+@media (max-width:760px) and (min-aspect-ratio:1/1){#tHorn,#tLim{display:none}}
+@media (max-aspect-ratio:1/1){#mapB{bottom:auto;top:calc(50px + var(--safeT) + 21vw + 40px)}#wheel{left:10px}#tL{left:16px}#tR{left:80px}#nav{top:calc(48px + var(--safeT));max-width:58vw}#hint{bottom:calc(230px + var(--safeB));max-width:80vw}#tl #hLate{display:none}.bL{left:10px}}
 </style>
 <div id="touch" class="hide">
-  <div id="wheel"><svg viewBox="0 0 100 100" id="wheelSvg"><circle cx="50" cy="50" r="44" fill="none" stroke="#2a2d33" stroke-width="10"/><circle cx="50" cy="50" r="44" fill="none" stroke="#3a3f48" stroke-width="4"/><circle cx="50" cy="50" r="14" fill="#2a2d33"/><rect x="47" y="58" width="6" height="34" fill="#2a2d33"/><rect x="8" y="46" width="34" height="8" fill="#2a2d33"/><rect x="58" y="46" width="34" height="8" fill="#2a2d33"/><rect x="46" y="4" width="8" height="10" rx="2" fill="#ff7a1a"/><circle cx="50" cy="50" r="7" fill="#ff7a1a"/></svg></div>
-  <button class="lr hide" id="bL" aria-label="Rẽ trái">◀</button>
-  <button class="lr hide" id="bR" aria-label="Rẽ phải">▶</button>
-  <button class="pedal" id="pBrake">PHANH</button>
-  <button class="pedal" id="pGas">GA</button>
-  <button class="tb" id="tDoor">CỬA</button>
-  <button class="tb" id="tHorn">CÒI</button>
-  <button class="tb" id="tRev">SỐ<br>LÙI</button>
-  <button class="tb" id="tHand">PHANH<br>TAY</button>
+  <div id="wheel"><svg viewBox="0 0 100 100" id="wheelSvg"><circle cx="50" cy="50" r="43" fill="rgba(20,24,32,.15)" stroke="#1f2228" stroke-width="10"/><circle cx="50" cy="50" r="43" fill="none" stroke="#4a505c" stroke-width="3"/><path d="M12 47h26v7H12zM62 47h26v7H62zM46.500 60h7v30h-7z" fill="#1f2228"/><circle cx="50" cy="50" r="14" fill="#1f2228"/><rect x="46" y="3" width="8" height="10" rx="2" fill="#ff7a1a"/><circle cx="50" cy="50" r="7" fill="#ff7a1a"/></svg></div>
+  <button class="lr hide" id="bL" aria-label="Rẽ trái">◀</button><button class="lr hide" id="bR" aria-label="Rẽ phải">▶</button>
+  <button class="tb" id="tL" aria-label="Xi nhan trái">◀</button><button class="tb" id="tR" aria-label="Xi nhan phải">▶</button>
+  <div id="lever" role="slider" aria-label="Cần ga"><small>GA</small><div class="slot"><div id="fillG"></div><div id="knob"><span id="lvTxt">0</span></div></div></div>
+  <button id="pBrake">PHANH</button><button class="tb" id="tDoor">CỬA</button>
+  <button class="tb" id="tHand">PHANH<br>TAY</button><button class="tb" id="tRev">SỐ<br>LÙI</button><button class="tb" id="tEng">NỔ<br>MÁY</button>
+  <button class="tb" id="tHorn">CÒI</button><button class="tb" id="tLim">GIỚI<br>HẠN</button>
 </div>
 
 <!-- Tạm dừng + tổng kết chuyến -->
 <style>
 .mid{width:min(420px,100%)}
 .mid .cardBody{display:flex;flex-direction:column;gap:10px}
-.mid .btn{width:100%}
+.mid .btn{width:100%}#pause .cardBody{display:grid;grid-template-columns:1fr 1fr}#pause #pResume,#pause #pRescue{grid-column:1/-1}
 .sum{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:17px;font-weight:700}
 .sum .tot{font-size:22px;color:var(--g);border-top:2px dashed #dfe3ea;padding-top:6px}
 .sum .neg{color:var(--r)}
@@ -314,7 +315,9 @@ input[type=range]{width:100%;accent-color:var(--o);height:30px}
       <button class="btn" id="pResume">Lái tiếp</button>
       <button class="btn alt" id="pMusic">Nhạc</button>
       <button class="btn alt" id="pSettings">Cài đặt</button>
-      <button class="btn alt" id="pMenu">Về garage</button>
+      <button class="btn alt" id="pRescue">Kẹt xe? Gọi cứu hộ (50.000đ)</button>
+      <button class="btn alt" id="pRestart">Chạy lại từ đầu</button>
+      <button class="btn alt" id="pMenu">Bỏ ca, về bến</button>
     </div>
   </div>
 </div>
@@ -322,7 +325,7 @@ input[type=range]{width:100%;accent-color:var(--o);height:30px}
   <div class="card mid">
     <div class="cardHead"><h2 id="sTitle">Hoàn thành chuyến!</h2></div>
     <div class="cardBody">
-      <div class="sum" id="sBody"></div>
+      <div class="sum" id="sBody"></div><b id="sNew" style="text-align:center;color:#c4520a"></b>
       <button class="btn green" id="sGo">Chạy chuyến tiếp</button>
       <button class="btn alt" id="sMenu">Về garage</button>
     </div>
@@ -348,17 +351,11 @@ input[type=range]{width:100%;accent-color:var(--o);height:30px}
 </div>
 <style>
 @media (max-height:520px){
-  #wheel{bottom:calc(12px + var(--safeB));width:136px;height:136px}
-  .lr{bottom:calc(14px + var(--safeB))}
-  #mini{width:100px;height:100px;left:calc(160px + var(--safeL));bottom:calc(10px + var(--safeB))}
-  .radio{left:auto;right:calc(240px + var(--safeR));bottom:auto;top:calc(12px + var(--safeT));display:none}
-  #hint{bottom:auto;top:calc(92px + var(--safeT));font-size:14px;padding:4px 12px}
-  .next{padding:4px 12px 6px;min-width:250px}.next .nm{font-size:17px}.next .info{font-size:13px}
-  .pill{font-size:15px;padding:2px 10px}
-  .mainBtns{gap:8px}.mainBtns .btn{font-size:17px;min-height:40px;padding:6px 16px}.mainBtns .btn.big{font-size:21px;padding:9px 18px}
-  .logo{font-size:30px}.logo small{font-size:13px}
-  .cur{display:none}
-  #toast{top:42%}
+  .mainBtns{gap:8px}.mainBtns .btn{font-size:16px;min-height:40px;padding:6px 16px}.mainBtns .btn.big{font-size:21px;padding:8px 18px}
+  .logo{font-size:28px}.logo small{font-size:14px}.cur{padding:4px 12px}.cur b{font-size:15px}.cur div{font-size:13px}.osm{font-size:13px;line-height:1}
+  .cardHead{padding:6px 14px}.cardHead h2{font-size:21px}.mid .cardBody{gap:6px;padding:10px 14px}.sum{font-size:15px;gap:1px 12px}.sum .tot{font-size:18px;padding-top:2px}
+  .mir{width:112px}#mapB{width:112px}#mini{width:112px;height:112px}#wheel{left:calc(132px + var(--safeL));width:128px;height:128px}#tL{left:calc(134px + var(--safeL));bottom:calc(142px + var(--safeB))}#tR{left:calc(198px + var(--safeL));bottom:calc(142px + var(--safeB))}
+  #lever{height:178px}
 }
 </style>
 <script type="importmap">{"imports":{"three":"./lib/three.min.js"}}</script>

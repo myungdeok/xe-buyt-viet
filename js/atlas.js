@@ -34,7 +34,7 @@ export function buildAtlas(map, rand) {
   });
   // ===== Tầng trệt: cửa hàng có biển hiệu =====
   const signColors = ['#e8452c', '#1e6fd9', '#f5b700', '#2fa84f', '#8e44ad', '#ff6f91', '#00a6a6', '#c0392b'];
-  const nShop = Math.min(64 - slot, 36);
+  const nShop = Math.min(64 - slot - 8, 40);
   for (let i = 0; i < nShop; i++) {
     const s = next();
     const wall = pal[i % pal.length];
@@ -45,10 +45,32 @@ export function buildAtlas(map, rand) {
     ctx.restore(); ex.restore();
     tiles.shop.push({ uv: rectOf(s.k), wall });
   }
+  // công sở kiểu Pháp (4) + nhà văn phòng kính (4)
+  tiles.col = []; tiles.off = [];
+  for (let i = 0; i < 8 && slot < 64; i++) {
+    const s = next();
+    ctx.save(); ctx.translate(s.x, s.y); ex.save(); ex.translate(s.x, s.y);
+    if (i < 4) { drawColonial(ctx, ex, ['#f0c75e', '#f3d583', '#efe3c4', '#e9b84f'][i], i, rand); tiles.col.push({ uv: rectOf(s.k), wall: ['#f0c75e', '#f3d583', '#efe3c4', '#e9b84f'][i] }); }
+    else { const w = ['#cfd8de', '#b8c6d2', '#d9cdbb', '#a9bccb'][i - 4]; drawFloor(ctx, ex, i % 2 ? 'hotel' : 'tower', w, i % 3, rand, true); tiles.off.push({ uv: rectOf(s.k), wall: w }); }
+    ctx.restore(); ex.restore();
+  }
   tiles.white = [1 / SIZE * 2, 1 - 1 / G + 2 / SIZE, 1 / SIZE * 4, 1 / SIZE * 4];
   const tex = canvasTex(c); tex.generateMipmaps = true;
   const emis = night ? canvasTex(e) : null;
   return { tex, emis, tiles };
+}
+
+function drawColonial(ctx, ex, wall, v, rand) {
+  ctx.fillStyle = wall; ctx.fillRect(0, 0, T, T);
+  ctx.fillStyle = '#fff6dc'; ctx.fillRect(0, 0, T, 14); ctx.fillRect(0, T - 20, T, 20); ctx.fillRect(0, 0, 14, T); ctx.fillRect(T - 14, 0, 14, T);
+  for (const wx of [46, 146]) {
+    ctx.fillStyle = '#fff6dc'; ctx.beginPath(); ctx.arc(wx + 32, 66, 42, Math.PI, 0); ctx.fill(); ctx.fillRect(wx - 10, 66, 84, 158);
+    ctx.fillStyle = '#35506a'; ctx.beginPath(); ctx.arc(wx + 32, 68, 32, Math.PI, 0); ctx.fill(); ctx.fillRect(wx, 68, 64, 146);
+    windowGlow(ex, wx, 68, 64, 146, rand, 0.5);
+    ctx.fillStyle = v % 2 ? '#2f7a5a' : '#3a8a62';
+    ctx.fillRect(wx, 78, 28, 136); ctx.fillRect(wx + 36, 78, 28, 136);
+    ctx.fillStyle = 'rgba(0,0,0,.18)'; for (let k = 84; k < 210; k += 9) { ctx.fillRect(wx + 3, k, 22, 3); ctx.fillRect(wx + 39, k, 22, 3); }
+  }
 }
 
 function windowGlow(ex, x, y, w, h, rand, p = 0.6) {

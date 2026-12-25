@@ -1,9 +1,11 @@
 // Mô hình xe buýt 3D (ngoài + trong buồng lái + gương) và vật lý lái xe
 import * as THREE from 'three';
 import { Batch, toon, canvas, canvasTex, roundRect, fitText, shade, FONT, UNIT_BOX, UNIT_CYL, UNIT_SPH2 } from './gfx.js';
-import { ROAD_HALF, SIDEWALK } from './world.js';
 
-const GLASS = new THREE.MeshPhongMaterial({ color: '#9fd0ea', transparent: true, opacity: 0.28, side: THREE.DoubleSide, shininess: 120, specular: '#ffffff', depthWrite: false });
+let MIR = [240, 340];
+export const setMirrorRes = (q) => { MIR = q === 'high' ? [360, 510] : q === 'mid' ? [240, 340] : [170, 240]; };
+const GLASS = new THREE.MeshPhongMaterial({ color: '#9fd0ea', transparent: true, opacity: 0.16, side: THREE.DoubleSide, shininess: 120, specular: '#ffffff', depthWrite: false });
+const GLASS_F = new THREE.MeshPhongMaterial({ color: '#d8f0ff', transparent: true, opacity: 0.05, side: THREE.DoubleSide, depthWrite: false });
 const GLASS_DARK = new THREE.MeshPhongMaterial({ color: '#2a3a4a', transparent: true, opacity: 0.55, side: THREE.DoubleSide, shininess: 120, depthWrite: false });
 const RUBBER = toon('#232328');
 
@@ -232,7 +234,7 @@ export function buildBus(spec, opts = {}) {
   const wsBack = o.tilt * wsH;
   {
     const g = new THREE.PlaneGeometry(W - 0.12, Math.hypot(wsH, wsBack));
-    const m = new THREE.Mesh(g, GLASS);
+    const m = new THREE.Mesh(g, opts.cockpit ? GLASS_F : GLASS);
     m.position.set(0, o.sill + wsH / 2, fz - wsBack / 2 + 0.02); m.rotation.x = -Math.atan2(wsBack, wsH);
     body.add(m);
     // khung kính
@@ -259,7 +261,7 @@ export function buildBus(spec, opts = {}) {
   // táp-lô
   b.box(0, fy, L / 2 - 0.45, W - 0.14, o.sill - fy + 0.06, 0.55, '#3a3f4a');
   b.box(0, o.sill + 0.06, L / 2 - 0.45, W - 0.14, 0.03, 0.55, '#4a505c');
-  b.box(o.eye.x, o.sill, o.eye.z + 0.86, 0.95, o.eye.y - 0.42 - o.sill, 0.32, '#25282e'); // hộp đồng hồ
+  b.box(o.eye.x, o.sill, o.eye.z + 0.86, 0.72, Math.max(0.05, o.eye.y - 0.53 - o.sill), 0.32, '#25282e'); // hộp đồng hồ
   // ghế tài xế
   b.box(o.eye.x, fy, o.eye.z - 0.35, 0.55, 0.5, 0.55, '#333');
   b.box(o.eye.x, fy + 0.5, o.eye.z - 0.62, 0.55, 0.8, 0.12, '#3a3a3a');
@@ -393,7 +395,7 @@ export function buildBus(spec, opts = {}) {
     for (let k = 0; k < 3; k++) { const sp = new THREE.Mesh(UNIT_BOX, toon('#2a2a30')); sp.scale.set(0.04, 0.22, 0.02); sp.position.y = -0.1; sp.rotation.z = 0; const h = new THREE.Group(); h.rotation.z = k * 2.094 + Math.PI; h.add(sp); wheel.add(h); }
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 16), toon('#3a3a40')); hub.rotation.x = Math.PI / 2; wheel.add(hub);
     const wheelMount = new THREE.Group();
-    wheelMount.position.set(o.eye.x, o.eye.y - 0.55, o.eye.z + 0.5);
+    wheelMount.position.set(o.eye.x, o.eye.y - 0.68, o.eye.z + 0.56);
     wheelMount.rotation.x = 1.0; // nghiêng về phía tài xế (gần nằm ngang như xe buýt)
     wheelMount.add(wheel);
     const col = new THREE.Mesh(UNIT_CYL, toon('#2a2a30')); col.scale.set(0.07, 0.5, 0.07); col.position.set(0, 0, 0.25); col.rotation.x = Math.PI / 2; wheelMount.add(col);
@@ -402,8 +404,8 @@ export function buildBus(spec, opts = {}) {
     // đồng hồ (vẽ canvas)
     const gc = canvas(512, 200);
     const gt = canvasTex(gc);
-    const gauge = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.24), new THREE.MeshBasicMaterial({ map: gt, toneMapped: false }));
-    gauge.position.set(o.eye.x, o.eye.y - 0.3, o.eye.z + 0.84); gauge.rotation.y = Math.PI; gauge.rotation.x = 0.55;
+    const gauge = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.217), new THREE.MeshBasicMaterial({ map: gt, toneMapped: false }));
+    gauge.position.set(o.eye.x, o.eye.y - 0.4, o.eye.z + 0.88); gauge.rotation.y = Math.PI; gauge.rotation.x = 0.55;
     body.add(gauge);
     out.gauge = { canvas: gc, tex: gt, ctx: gc.getContext('2d') };
     // gương chiếu hậu
@@ -418,8 +420,8 @@ export function buildBus(spec, opts = {}) {
       const holder = new THREE.Group(); holder.position.copy(pos); holder.rotation.y = faceYaw;
       m.position.z = -0.035; m.rotation.y = Math.PI; holder.add(frame); holder.add(m);
       body.add(holder);
-      const cam = new THREE.PerspectiveCamera(name === 'center' ? 30 : 38, res[0] / res[1], 0.3, 400);
-      cam.position.copy(pos); cam.rotation.order = 'YXZ'; cam.rotation.y = camYaw; cam.rotation.x = name === 'center' ? -0.02 : -0.08;
+      const cam = new THREE.PerspectiveCamera(name === 'center' ? 30 : 46, res[0] / res[1], 0.3, 260);
+      cam.position.copy(pos); cam.rotation.order = 'YXZ'; cam.rotation.y = camYaw; cam.rotation.x = name === 'center' ? -0.02 : -0.13;
       body.add(cam);
       out.mirrors.push({ rt, cam, mesh: m, holder, name });
       return holder;
@@ -428,11 +430,11 @@ export function buildBus(spec, opts = {}) {
     // tay gương
     for (const s of [-1, 1]) {
       const arm = new THREE.Mesh(UNIT_BOX, toon('#1e1e22'));
-      arm.scale.set(0.05, 0.05, 0.62); arm.position.set(s * (W / 2 - 0.05), my + 0.5, L / 2 + 0.16); body.add(arm);
-      const arm2 = new THREE.Mesh(UNIT_BOX, toon('#1e1e22')); arm2.scale.set(0.05, 0.3, 0.05); arm2.position.set(s * (W / 2 + 0.02), my + 0.35, mz); body.add(arm2);
+      arm.scale.set(0.05, 0.05, 0.62); arm.position.set(s * (W / 2 - 0.05), my + 0.5, L / 2 + 0.16); body.add(arm); (out.arms ||= []).push(arm);
+      const arm2 = new THREE.Mesh(UNIT_BOX, toon('#1e1e22')); arm2.scale.set(0.05, 0.3, 0.05); arm2.position.set(s * (W / 2 + 0.02), my + 0.35, mz); body.add(arm2); out.arms.push(arm2);
     }
-    mkMirror(new THREE.Vector3(W / 2 + 0.08, my, mz), [0.26, 0.42], -0.2, 0.55, [150, 240], 'left');
-    mkMirror(new THREE.Vector3(-W / 2 - 0.08, my, mz), [0.26, 0.42], 0.2, -0.75, [150, 240], 'right');
+    mkMirror(new THREE.Vector3(W / 2 + 0.08, my, mz), [0.26, 0.42], -0.16, 0.55, MIR, 'left');
+    mkMirror(new THREE.Vector3(-W / 2 - 0.08, my, mz), [0.26, 0.42], 0.16, -0.75, MIR, 'right');
     mkMirror(new THREE.Vector3(o.eye.x - 0.75, o.winTop - 0.1, fz - wsBack - 0.06), [0.28, 0.08], 0, -0.6, [300, 84], 'center');
     // hình người lái (thấy ở gương/ngoài)
   }
@@ -482,31 +484,25 @@ export class Driver {
     this.gear = 1; this.doors = false; this.doorT = 0; this.rpm = 700; this.power = 0; this.gearIdx = 1;
     this.roll = 0; this.pitchDyn = 0; this.wheelRot = 0; this.handbrake = false;
     this.latAcc = 0; this.lonAcc = 0; this.prevV = 0; this.prevYaw = 0;
-    this.ind = 0; this.offroad = false; this.near = { i: 0 };
+    this.ind = 0; this.offroad = false; this.near = {}; this.engineOn = true;
     this.r = o.W / 2 + 0.02;
     const n = Math.max(2, Math.ceil(o.L / (o.W * 0.95)));
     this.circles = [];
     for (let k = 0; k < n; k++) this.circles.push(-o.L / 2 + o.W / 2 + (o.L - o.W) * k / (n - 1));
     this.crashCooldown = 0;
   }
-  placeAt(i, lane) {
-    const P = this.w.path;
-    this.x = P.x[i] - P.tz[i] * lane; this.z = P.z[i] + P.tx[i] * lane;
-    this.yaw = Math.atan2(P.tx[i], P.tz[i]);
-    this.v = 0; this.steer = 0; this.prevYaw = this.yaw;
-    this.y = P.y[i];
-  }
+  place(x, z, yaw) { this.x = x; this.z = z; this.yaw = yaw; this.v = 0; this.steer = 0; this.prevYaw = yaw; this.prevV = 0; this.y = 0; this.pitch = 0; this.gear = 1; }
   update(dt, inp, agents, onCrash) {
     const s = this.spec, o = this.m.o;
     const vmax = s.vmax / 3.6;
     // cần số tự động: giữ phanh khi dừng => lùi
     if (inp.toggleReverse) { if (Math.abs(this.v) < 0.5) this.gear = this.gear > 0 ? -1 : 1; }
     let throttle = inp.throttle, brake = inp.brake;
-    if (this.doors) throttle = 0; // khóa an toàn khi cửa mở
+    if (this.doors || !this.engineOn || this.handbrake) throttle = 0; // khóa an toàn khi mở cửa, chưa nổ máy
     // lái
-    const sMax = 0.62 / (1 + Math.abs(this.v) / 9);
+    const sMax = 0.74 / (1 + Math.abs(this.v) / 13);
     const target = inp.steer * sMax;
-    const rate = inp.steerAbs ? 6 : 2.4;
+    const rate = inp.steerAbs ? 6 : 1.7;
     this.steer += Math.max(-rate * dt, Math.min(rate * dt, target - this.steer));
     if (inp.steer === 0 && !inp.steerAbs) this.steer *= Math.pow(0.02, dt * (0.5 + Math.abs(this.v) / 12));
     // lực
@@ -519,16 +515,17 @@ export class Driver {
     }
     const sgnV = Math.sign(this.v);
     let decel = 0;
-    if (brake > 0) decel += brake * 7.2;
+    if (brake > 0) decel += brake * (this.w.rain ? 5.2 : 6.6);
     if (this.handbrake || inp.handbrake) decel += 5;
     decel += 0.25 + 0.0009 * this.v * this.v;
-    if (this.offroad) decel += 1.4;
+    if (this.offroad) decel += 1.2;
+    if (inp.coast) decel += 0.9; // nhả ga: phanh động cơ
     // dốc
     acc += -9.8 * Math.sin(this.pitch) * -1 * 0.9 * (Math.cos(0));
     const dv = acc * dt;
     this.v += dv;
     const dec = decel * dt;
-    if (Math.abs(this.v) <= dec && throttle === 0) this.v = 0;
+    if (Math.abs(this.v) <= dec && throttle < 0.05) this.v = 0;
     else this.v -= Math.sign(this.v || sgnV) * dec;
     if (this.v > vmax * 1.08) this.v = vmax * 1.08;
     // hướng
@@ -547,8 +544,8 @@ export class Driver {
     this.y += (yT - this.y) * Math.min(1, dt * 12);
     const pT = Math.atan2(hR - hF, o.wb);
     this.pitch += (pT - this.pitch) * Math.min(1, dt * 8);
-    const nr = this.w.nearest(this.x, this.z, this.near, 2);
-    this.offroad = nr.d > ROAD_HALF + SIDEWALK + 1.5;
+    this.w.nearest(this.x, this.z, this.near, this.yaw);
+    this.offroad = this.near.over > -0.2;
     // gia tốc cảm nhận (lắc thân)
     this.latAcc = this.v * yawRate;
     this.lonAcc = (this.v - this.prevV) / Math.max(dt, 1e-3);
@@ -604,9 +601,10 @@ export class Driver {
         const d = Math.hypot(dx, dz), pen = r + a.r - d;
         if (pen > 0) {
           const nx = dx / (d || 1), nz = dz / (d || 1);
-          px += nx * pen * 0.7; pz += nz * pen * 0.7;
-          a.bump && a.bump(-nx * pen, -nz * pen, Math.abs(this.v));
-          hit = a; hitN = Math.max(hitN, Math.abs(this.v) * 0.8);
+          const moto = a.t.k === 'moto' || Math.abs(this.v) < 2.2, cl = this.v * -(nx * fx + nz * fz); // tốc độ lao vào nhau
+          a.ox -= nx * pen * (moto ? 1 : 0.55); a.oz -= nz * pen * (moto ? 1 : 0.55);
+          if (!moto) { px += nx * pen * 0.45; pz += nz * pen * 0.45; hit = a; }
+          if (cl > (moto ? 3.2 : 2.3)) { hit = a; hitN = Math.max(hitN, cl); a.bump(); }
         }
       }
     }
@@ -618,8 +616,8 @@ export class Driver {
     }
     // giới hạn thế giới
     const B = this.w.worldBox;
-    this.x = Math.max(B.gx0 + 30, Math.min(B.gx1 - 30, this.x));
-    this.z = Math.max(B.gz0 + 30, Math.min(B.gz1 - 30, this.z));
+    this.x = Math.max(B.gx0 + 4, Math.min(B.gx1 - 4, this.x));
+    this.z = Math.max(B.gz0 + 4, Math.min(B.gz1 - 4, this.z));
   }
   apply() {
     const m = this.m;
